@@ -1,7 +1,7 @@
 include build_scripts/config.mk
 
 .PHONY: all floppy_image disk_image kernel bootloader mbr stage1 stage2 programs tools_fat \
-	run run_disk debug test clean always
+	run run_disk debug test clean clean-disk always
 
 all: floppy_image disk_image tools_fat
 
@@ -111,5 +111,9 @@ always:
 #
 # Clean
 #
+# The hard disk stays, because it can have files of the user
 clean:
-	@rm -rf $(BUILD_DIR)
+	@find $(BUILD_DIR) -mindepth 1 -maxdepth 1 ! -name 'main_disk.raw*' -exec rm -rf {} + 2>/dev/null || true
+
+clean-disk:
+	@rm -f $(BUILD_DIR)/main_disk.raw $(BUILD_DIR)/main_disk.raw.files

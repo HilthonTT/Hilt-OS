@@ -547,6 +547,49 @@ def test_persistence():
         assert disk.read_bytes() == image
 
 
+def test_rebuild_keeps_files():
+    """Building the disk image again doesn't delete what the user has in it."""
+    with tempfile.TemporaryDirectory() as directory:
+        disk = Path(directory) / "disk.raw"
+        files = Path(directory) / "files"
+        shutil.copytree(BUILD_DIR / "rootfs", files)
+
+        def build(expected_code=0):
+            result = subprocess.run([ROOT / "build_scripts/make_disk_image.sh", disk, str(32 * 1024 * 1024), files],
+                                    env={**os.environ, "BUILD_DIR": str(BUILD_DIR)}, capture_output=True, text=True)
+            assert result.returncode == expected_code, result.stdout + result.stderr
+            return result.stdout + result.stderr
+
+        build()
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+            qemu.run("mkdir work")
+            qemu.run("echo mine > work/new.txt")
+            qemu.run("echo changed > test.txt")
+            qemu.run("rm docs/boot.txt")
+            check_contains(build(expected_code=1), "in use")
+
+        # a new version of the OS
+        (files / "readme.txt").write_text("new version\n")
+        (files / "test.txt").write_text("new version\n")
+        (files / "bin/wc").unlink()
+        build()
+        build()  # nothing else changes
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+            check_equal(qemu.run("cat work/new.txt"), "mine\n")
+            check_equal(qemu.run("cat test.txt"), "changed\n")
+            check_equal(qemu.run("cat readme.txt"), "new version\n")
+            check_contains(qemu.run("wc"), "command not found")
+            assert "no such file" not in qemu.run("cat docs/boot.txt")
+
+        # an image which can't be read isn't replaced
+        broken = bytes(32 * 1024 * 1024)
+        disk.write_bytes(broken)
+        check_contains(build(expected_code=1), "Can't read")
+        assert disk.read_bytes() == broken
+
+
 def test_little_memory_without_desktop():
     with Qemu("floppy", ["-m", "16"]) as qemu:
         qemu.wait_for_prompt()
