@@ -1,13 +1,16 @@
 #include "process.h"
 #include "elf.h"
+#include "thread.h"
 #include <arch/i686/paging.h>
 #include <arch/i686/usermode.h>
 #include <core/memory.h>
 #include <core/minmax.h>
 #include <core/string.h>
+#include <desktop/program.h>
 #include <drivers/keyboard.h>
-#include <fs/filesystem.h>
 #include <mm/heap.h>
+#include <shell/files.h>
+#include <shell/line_editor.h>
 #include <stdio.h>
 #include <sys/syscall.h>
 
@@ -17,7 +20,11 @@
 // them and the stack: if it grows too much, they crash
 #define IMAGE_END (STACK_BEGIN - 0x10000)
 
-static ProcessInput g_Input;
+#define KERNEL_STACK_SIZE (16 * 1024) // used by its system calls
+
+static Process g_Processes[PROCESS_MAX_COUNT];
+static int g_LastId = 0;
+static int g_Foreground = 0; // id of the program that uses the console, or 0
 
 static uint32_t RoundUpToPage(uint32_t size)
 {
@@ -83,7 +90,7 @@ static uint32_t PushArguments(uint8_t *memory, int argc, char **argv)
   return STACK_BEGIN + offset;
 }
 
-static void MapSegments(const ELF_Program *program, const uint8_t *file, uint8_t *memory)
+static void MapSegments(uint32_t *pages, const ELF_Program *program, const uint8_t *file, uint8_t *memory)
 {
   for (uint32_t i = 0; i < program->SegmentCount; i++)
   {
@@ -94,94 +101,247 @@ static void MapSegments(const ELF_Program *program, const uint8_t *file, uint8_t
 
     for (uint32_t page = 0; page < segment->MemorySize; page += PAGE_SIZE)
     {
-      i686_Paging_MapUser(segment->Address + page, (uint32_t)&memory[offset + page], segment->Writable);
+      i686_Paging_MapUser(pages, segment->Address + page, (uint32_t)&memory[offset + page], segment->Writable);
     }
   }
 }
 
-void PROCESS_Run(const char *path, int argc, char **argv, ProcessInput input)
+// Gives the process its memory, with the program in it: its page table, the program and
+// the stack. Prints an error if it isn't possible.
+static bool Load(Process *process, int argc, char **argv)
 {
   uint32_t fileSize;
   ELF_Program program;
 
-  uint8_t *file = LoadFile(path, &fileSize);
+  uint8_t *file = LoadFile(process->Path, &fileSize);
   if (file == NULL)
   {
-    return;
+    return false;
   }
   if (!ELF_Parse(file, fileSize, USER_BASE, IMAGE_END, &program))
   {
-    eprintf("%s: not a program\n", path);
+    eprintf("%s: not a program\n", process->Path);
     kfree(file);
-    return;
+    return false;
   }
 
-  // the program, followed by its stack
   uint32_t imageSize = RoundUpToPage(program.End - USER_BASE);
-  uint32_t memorySize = imageSize + USER_STACK_SIZE;
-  void *allocation = kmalloc(memorySize + PAGE_SIZE); // it has to be aligned
-  if (allocation == NULL)
+  uint32_t size = PAGE_SIZE + imageSize + USER_STACK_SIZE;
+  process->Memory = kmalloc(size + PAGE_SIZE); // it has to be aligned
+  if (process->Memory == NULL)
   {
     eprintf("Not enough memory\n");
     kfree(file);
-    return;
+    return false;
   }
 
-  uint8_t *memory = (uint8_t *)RoundUpToPage((uint32_t)allocation);
-  uint8_t *stack = memory + imageSize;
-  memset(memory, 0, memorySize);
+  uint8_t *memory = (uint8_t *)RoundUpToPage((uint32_t)process->Memory);
+  uint8_t *image = memory + PAGE_SIZE;
+  uint8_t *stack = image + imageSize;
+  memset(memory, 0, size);
+  process->MemorySize = size;
+  process->Pages = (uint32_t *)memory;
 
-  MapSegments(&program, file, memory);
+  MapSegments(process->Pages, &program, file, image);
   kfree(file);
   for (uint32_t offset = 0; offset < USER_STACK_SIZE; offset += PAGE_SIZE)
   {
-    i686_Paging_MapUser(STACK_BEGIN + offset, (uint32_t)&stack[offset], true);
+    i686_Paging_MapUser(process->Pages, STACK_BEGIN + offset, (uint32_t)&stack[offset], true);
   }
 
-  g_Input = input;
-  KEYBOARD_ClearInterrupted(); // it was for something else
-  int code = i686_EnterUserMode(program.Entry, PushArguments(stack, argc, argv));
+  process->EntryPoint = program.Entry;
+  process->StackPointer = PushArguments(stack, argc, argv);
+  return true;
+}
 
-  i686_Paging_UnmapAllUser();
-  kfree(allocation);
-  CONSOLE_SetColor(CONSOLE_DEFAULT_COLOR);
+// Every program begins here, in its own thread
+static void EnterProgram(void)
+{
+  const Process *process = THREAD_GetProcess();
+  i686_EnterUserMode(process->EntryPoint, process->StackPointer);
+}
+
+static Process *Create(const char *path, int argc, char **argv, const char *directory, ProcessInput input)
+{
+  for (int i = 0; i < PROCESS_MAX_COUNT; i++)
+  {
+    Process *process = &g_Processes[i];
+    if (process->Id != 0)
+    {
+      continue;
+    }
+
+    *process = (Process){.Input = input, .Color = CONSOLE_DEFAULT_COLOR};
+    strcpy(process->Path, path);
+    strcpy(process->Directory, directory);
+    if (!Load(process, argc, argv))
+    {
+      return NULL;
+    }
+    if (!THREAD_Create(EnterProgram, KERNEL_STACK_SIZE, process))
+    {
+      eprintf("Not enough memory\n");
+      kfree(process->Memory);
+      return NULL;
+    }
+    process->Id = ++g_LastId;
+    return process;
+  }
+
+  eprintf("Too many programs are running\n");
+  return NULL;
+}
+
+int PROCESS_Start(const char *path, int argc, char **argv, const char *directory)
+{
+  Process *process = Create(path, argc, argv, directory, (ProcessInput){NULL, 0});
+  return (process != NULL) ? process->Id : 0;
+}
+
+void PROCESS_Run(const char *path, int argc, char **argv, ProcessInput input)
+{
+  KEYBOARD_ClearInterrupted(); // it was for something else
+  Process *process = Create(path, argc, argv, FILES_GetCurrentDirectory(), input);
+  if (process == NULL)
+  {
+    return;
+  }
+
+  int id = process->Id;
+  bool isInPipe = IsCapturing() || input.Data != NULL;
+  g_Foreground = id;
+  while (PROCESS_Find(id) != NULL && (isInPipe || process->Window == NULL))
+  {
+    THREAD_Wait();
+  }
+  g_Foreground = 0;
+
   CONSOLE_ShowCursor(true);
   if (KEYBOARD_IsInterrupted())
   {
     KEYBOARD_Flush(); // the shell shouldn't see that Ctrl+C
   }
-  if (code > 0)
+}
+
+Process *PROCESS_Get(int index)
+{
+  return (g_Processes[index].Id != 0) ? &g_Processes[index] : NULL;
+}
+
+Process *PROCESS_Find(int id)
+{
+  for (int i = 0; i < PROCESS_MAX_COUNT; i++)
   {
-    eprintf("%s: failed with code %d\n", argv[0], code);
+    if (id != 0 && g_Processes[i].Id == id)
+    {
+      return &g_Processes[i];
+    }
+  }
+  return NULL;
+}
+
+const char *PROCESS_GetName(const Process *process)
+{
+  return strrchr(process->Path, '/') + 1; // the path is absolute
+}
+
+bool PROCESS_IsForeground(const Process *process)
+{
+  return process->Id == g_Foreground;
+}
+
+// ---- While it is running ----
+
+// A program in the background shares the console with the shell: its text starts in a new
+// line, and at the end, the shell shows again what was being written
+static void BeginOutput(Process *process)
+{
+  if (!PROCESS_IsForeground(process) && !process->HasPrinted)
+  {
+    process->HasPrinted = true;
+    LINE_Interrupt();
   }
 }
 
 void PROCESS_Exit(int code)
 {
-  // negative codes are ours: we already printed what happened
-  i686_LeaveUserMode(max(code, -1));
+  Process *process = THREAD_GetProcess();
+
+  if (code > 0)
+  {
+    BeginOutput(process);
+    eprintf("%s: failed with code %d\n", PROCESS_GetName(process), code);
+  }
+  if (process->Window != NULL)
+  {
+    PROGRAM_DestroyWindow(process->Window);
+  }
+  if (process->HasPrinted)
+  {
+    LINE_Resume();
+  }
+
+  i686_Paging_SetUserPages(NULL); // they are in the memory which is freed
+  kfree(process->Memory);
+  process->Id = 0;
+  THREAD_Exit();
+}
+
+// Without a message: there was another one
+static void __attribute__((noreturn)) Stop(void)
+{
+  PROCESS_Exit(0);
 }
 
 void PROCESS_Crash(const char *reason, uint32_t eip)
 {
-  eprintf("\nThe program crashed: %s at %08lx\n", reason, eip);
-  PROCESS_Exit(-1);
+  Process *process = THREAD_GetProcess();
+  BeginOutput(process);
+  eprintf("\n%s crashed: %s at %08lx\n", PROCESS_GetName(process), reason, eip);
+  Stop();
 }
 
 void PROCESS_StopIfRequested(void)
 {
-  if (KEYBOARD_IsInterrupted())
+  const Process *process = THREAD_GetProcess();
+  if (process->MustStop)
+  {
+    Stop();
+  }
+  if (PROCESS_IsForeground(process) && KEYBOARD_IsInterrupted())
   {
     eprintf("^C\n");
-    PROCESS_Exit(-1);
+    Stop();
   }
+}
+
+void PROCESS_Write(const char *text, size_t size)
+{
+  Process *process = THREAD_GetProcess();
+  uint8_t oldColor = CONSOLE_GetColor();
+
+  BeginOutput(process);
+  CONSOLE_SetColor(process->Color);
+  for (size_t i = 0; i < size; i++)
+  {
+    if (PROCESS_IsForeground(process))
+    {
+      putc(text[i]);
+    }
+    else
+    {
+      putcUncaptured(text[i]); // it isn't what is being captured
+    }
+  }
+  CONSOLE_SetColor(oldColor);
 }
 
 size_t PROCESS_ReadInput(char *buffer, size_t size)
 {
-  size = min(size, g_Input.Size);
-  memcpy(buffer, g_Input.Data, size);
-  g_Input.Data += size;
-  g_Input.Size -= size;
+  ProcessInput *input = &THREAD_GetProcess()->Input;
+  size = min(size, input->Size);
+  memcpy(buffer, input->Data, size);
+  input->Data += size;
+  input->Size -= size;
   return size;
 }

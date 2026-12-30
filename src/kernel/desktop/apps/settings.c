@@ -59,10 +59,10 @@ static int g_WallpaperCount = 0;
 
 static void Draw(Window *window, Rect content);
 static void DrawSidebar(Window *window, Rect sidebar);
-static void OnOpen(void);
-static void OnClick(int x, int y);
-static void OnSidebarClick(int x, int y);
-static bool OnClose(void);
+static void OnOpen(Window *window);
+static void OnClick(Window *window, int x, int y);
+static void OnSidebarClick(Window *window, int x, int y);
+static bool OnClose(Window *window);
 
 Window g_SettingsWindow = {
     .Title = "Settings",
@@ -79,8 +79,9 @@ Window g_SettingsWindow = {
 
 // ---- Wallpapers ----
 
-static bool OnClose(void)
+static bool OnClose(Window *window)
 {
+  (void)window;
   while (g_WallpaperCount > 0)
   {
     IMAGE_Free(&g_Wallpapers[--g_WallpaperCount].Preview);
@@ -88,8 +89,9 @@ static bool OnClose(void)
   return true;
 }
 
-static void OnOpen(void)
+static void OnOpen(Window *window)
 {
+  (void)window;
   FAT_File directory;
   FAT_DirectoryEntry entry;
 
@@ -219,8 +221,9 @@ static void DrawSidebar(Window *window, Rect sidebar)
   }
 }
 
-static void OnSidebarClick(int x, int y)
+static void OnSidebarClick(Window *window, int x, int y)
 {
+  (void)window;
   int index = CONTROL_FindSidebarItem(SIDEBAR_WIDTH, x, y);
   if (index >= 0 && index < PAGE_COUNT)
   {
@@ -230,8 +233,9 @@ static void OnSidebarClick(int x, int y)
   }
 }
 
-static void OnClick(int x, int y)
+static void OnClick(Window *window, int x, int y)
 {
+  (void)window;
   for (int i = 0; g_Page == PAGE_WALLPAPER && i < g_WallpaperCount; i++)
   {
     if (RECT_Contains(GetPreview(i), x, y) && strcmp(g_Wallpapers[i].Path, DESKTOP_GetWallpaper()) != 0)

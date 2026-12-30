@@ -4,6 +4,7 @@
 #include <drivers/console/console.h>
 #include <drivers/keyboard.h>
 #include <fs/filesystem.h>
+#include <mm/heap.h>
 #include <shell/statusbar.h>
 #include <stdio.h>
 
@@ -24,10 +25,43 @@ typedef struct
   const char *Message; // replaces the help at the bottom until the next key
 } Editor;
 
+// Returns NULL, or an error message
+static const char *Load(Editor *editor)
+{
+  FAT_File file;
+  if (!FS_Open(editor->Path, &file))
+  {
+    editor->Message = "New file"; // it is created when saving
+    return NULL;
+  }
+  if (file.IsDirectory)
+  {
+    return "is a directory";
+  }
+  if (file.Size > TEXT_MAX_SIZE)
+  {
+    return "too big, the limit is 64 KB";
+  }
+  if (FAT_Read(&file, file.Size, editor->Buffer.Text) != file.Size)
+  {
+    return "read error";
+  }
+  editor->Buffer.Length = file.Size;
+  return NULL;
+}
+
 static void Save(Editor *editor)
 {
-  const char *error = TEXT_Save(&editor->Buffer, editor->Path);
-  editor->Message = error ? error : "Saved";
+  FAT_Status status = FS_WriteFile(editor->Path, editor->Buffer.Text, editor->Buffer.Length);
+  if (status == FAT_OK)
+  {
+    editor->Buffer.Modified = false;
+    editor->Message = "Saved";
+  }
+  else
+  {
+    editor->Message = FS_GetErrorMessage(status);
+  }
 }
 
 static void DrawBottomBar(const Editor *editor, int line, int column)
@@ -103,25 +137,20 @@ static void Draw(Editor *editor)
 
 void EDITOR_Run(const char *path)
 {
-  Editor editor = {.Path = path};
-  FAT_File file;
+  Editor editor = {.Path = path, .Buffer = {.Text = kmalloc(TEXT_MAX_SIZE)}};
 
-  if (!TEXT_Initialize(&editor.Buffer))
+  if (editor.Buffer.Text == NULL)
   {
     eprintf("Not enough memory\n");
     return;
   }
 
-  const char *error = TEXT_Load(&editor.Buffer, path);
+  const char *error = Load(&editor);
   if (error != NULL)
   {
     eprintf("%s: %s\n", path, error);
-    TEXT_Free(&editor.Buffer);
+    kfree(editor.Buffer.Text);
     return;
-  }
-  if (!FS_Open(path, &file))
-  {
-    editor.Message = "New file";
   }
 
   bool confirmed = false;
@@ -154,5 +183,5 @@ void EDITOR_Run(const char *path)
   }
 
   CONSOLE_Clear();
-  TEXT_Free(&editor.Buffer);
+  kfree(editor.Buffer.Text);
 }

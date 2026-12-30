@@ -115,13 +115,14 @@ void __attribute__((cdecl)) i686_ISR_Handler(Registers *regs)
     UnhandledException(regs);
   }
 
-  // The interrupt was completely handled, so this is a good moment to stop the
-  // program if Ctrl+C was pressed
+  // The interrupt was completely handled, so this is a good moment to stop the program,
+  // or to let the others run
   if (i686_ISR_IsFromUser(regs))
   {
     if (regs->interrupt == TIMER_INTERRUPT)
     {
-      THREAD_Preempt(); // the desktop has to work while the program runs
+      THREAD_GetProcess()->ProcessorTime++;
+      THREAD_Preempt(); // it's the turn of the others
     }
     PROCESS_StopIfRequested();
   }

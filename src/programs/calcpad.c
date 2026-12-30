@@ -1,10 +1,8 @@
-#include "../controls.h"
-#include "apps.h"
-#include <core/string.h>
-#include <drivers/keyboard.h>
+#include <hilt.h>
 #include <shell/calculator.h>
-#include <stddef.h>
-#include <stdio.h>
+#include <window.h>
+
+// A calculator, in a window
 
 #define COLUMNS 4
 #define ROWS 5
@@ -13,7 +11,7 @@
 #define PADDING 18
 #define DISPLAY_HEIGHT 84
 #define WIDTH (2 * PADDING + COLUMNS * (BUTTON_SIZE + GAP) - GAP)
-#define HEIGHT (WINDOW_HEADER_HEIGHT + DISPLAY_HEIGHT + ROWS * (BUTTON_SIZE + GAP) - GAP + PADDING)
+#define HEIGHT (DISPLAY_HEIGHT + ROWS * (BUTTON_SIZE + GAP) - GAP + PADDING)
 #define MAX_LENGTH 24
 
 static const char g_Keys[ROWS][COLUMNS + 1] = {"C()/", "789*", "456-", "123+", "0%<="};
@@ -23,30 +21,17 @@ static char g_Result[32] = "0";
 static bool g_IsError = false;
 static bool g_IsFinished = false; // the next digit starts a new calculation
 
-static void Draw(Window *window, Rect content);
-static void OnClick(int x, int y);
-static void OnKey(int key);
-
-Window g_CalculatorWindow = {
-    .Title = "Calculator",
-    .Frame = {760, 150, WIDTH, HEIGHT},
-    .Draw = Draw,
-    .OnClick = OnClick,
-    .OnKey = OnKey,
-};
-
 static Rect GetButton(int column, int row)
 {
   return (Rect){PADDING + column * (BUTTON_SIZE + GAP), DISPLAY_HEIGHT + row * (BUTTON_SIZE + GAP), BUTTON_SIZE, BUTTON_SIZE};
 }
 
-static void Draw(Window *window, Rect content)
+static void DrawEverything(void)
 {
-  (void)window;
-  int right = content.X + WIDTH - PADDING - 4;
+  int right = WIDTH - PADDING - 4;
 
-  GFX_DrawTextRight(right, content.Y + 10, FONT_NORMAL, UI_MUTED, g_Expression);
-  GFX_DrawTextRight(right, content.Y + 32, g_IsError ? FONT_BOLD : FONT_HUGE, g_IsError ? UI_ERROR : UI_STRONG, g_Result);
+  GFX_DrawTextRight(right, 10, FONT_NORMAL, UI_MUTED, g_Expression);
+  GFX_DrawTextRight(right, 32, g_IsError ? FONT_BOLD : FONT_HUGE, g_IsError ? UI_ERROR : UI_STRONG, g_Result);
 
   for (int row = 0; row < ROWS; row++)
   {
@@ -54,8 +39,6 @@ static void Draw(Window *window, Rect content)
     {
       char key = g_Keys[row][column];
       Rect button = GetButton(column, row);
-      button.X += content.X;
-      button.Y += content.Y;
 
       if (key == '=')
       {
@@ -141,7 +124,6 @@ static void Press(char key)
       g_Expression[length + 1] = '\0';
     }
   }
-  WINDOW_Invalidate(&g_CalculatorWindow);
 }
 
 static void OnClick(int x, int y)
@@ -179,4 +161,30 @@ static void OnKey(int key)
     }
     break;
   }
+}
+
+int main(void)
+{
+  WindowOptions options = {.Title = "Calculator", .Width = WIDTH, .Height = HEIGHT};
+  if (!CreateWindow(&options))
+  {
+    printf("The calculator needs the desktop. Here you can use calc, for example: calc 2 * 21\n");
+    return 1;
+  }
+
+  WindowEvent event;
+  while (ReadEvent(&event, EVENT_WAIT_FOREVER) && event.Kind != EVENT_CLOSE)
+  {
+    if (event.Kind == EVENT_CLICK)
+    {
+      OnClick(event.X, event.Y);
+    }
+    else if (event.Kind == EVENT_KEY)
+    {
+      OnKey(event.Value);
+    }
+    DrawEverything();
+    ShowWindow();
+  }
+  return 0;
 }

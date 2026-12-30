@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graphics.h"
 #include "icons.h"
 #include <stdbool.h>
 

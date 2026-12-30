@@ -3,16 +3,21 @@
 #include "../window.h"
 #include <drivers/console/console.h>
 
-// The applications of the desktop. Each one is in its own file, and has one window.
+// The applications of the desktop which are part of the kernel. Each one is in its own
+// file, and has one window. The others are programs: see ../program.h.
 
 extern Window g_LauncherWindow;
 extern Window g_TerminalWindow;
 extern Window g_FilesWindow;
-extern Window g_NotesWindow;
 extern Window g_PicturesWindow;
-extern Window g_CalculatorWindow;
 extern Window g_SettingsWindow;
 extern Window g_PowerWindow;
+
+// ---- Programs ----
+
+#define NOTES_PATH "/bin/notes"
+#define CALCULATOR_PATH "/bin/calcpad"
+#define TETRIS_PATH "/bin/tetris"
 
 // ---- Terminal ----
 
@@ -21,17 +26,10 @@ void TERMINAL_InvalidateChanges(void); // what the console wrote since the last 
 
 // Shows the terminal and runs a command, if it isn't busy with something else
 void TERMINAL_RunCommand(const char *command);
-void TERMINAL_StartTetris(void);
 
 // ---- Files ----
 
 void FILES_OpenDirectoryWindow(const char *path);
-
-// ---- Notes ----
-
-bool NOTES_Initialize(void);
-void NOTES_OpenFile(const char *path);
-bool NOTES_Save(void); // only if it was modified; false if it fails
 
 // ---- Pictures ----
 

@@ -1,5 +1,5 @@
 #include "paging.h"
-#include <core/memory.h>
+#include <stddef.h>
 #include <sys/syscall.h>
 
 #define ENTRY_COUNT 1024
@@ -22,7 +22,7 @@ typedef uint32_t PageTable[ENTRY_COUNT] __attribute__((aligned(PAGE_SIZE)));
 
 static PageTable g_Directory;
 static PageTable g_LowTable; // the first 4 MB, where the kernel is
-static PageTable g_UserTable;
+static uint32_t *g_UserPages = NULL; // the page table of the current program
 
 // defined in linker.ld
 extern uint8_t __entry_start[];
@@ -47,7 +47,7 @@ void i686_Paging_Initialize(void)
   g_LowTable[0] = 0; // so using a null pointer is an error
 
   g_Directory[0] = (uint32_t)g_LowTable | PAGE_PRESENT | PAGE_WRITABLE;
-  g_Directory[USER_BASE / LARGE_PAGE_SIZE] = (uint32_t)g_UserTable | PAGE_PRESENT | PAGE_WRITABLE | PAGE_USER;
+  g_Directory[USER_BASE / LARGE_PAGE_SIZE] = 0;
 
   uint32_t cr0, cr4;
   __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
@@ -59,22 +59,26 @@ void i686_Paging_Initialize(void)
   __asm__ volatile("mov %0, %%cr0" : : "r"(cr0 | CR0_PAGING | CR0_WRITE_PROTECT | CR0_EMULATE_FPU) : "memory");
 }
 
-void i686_Paging_MapUser(uint32_t address, uint32_t physicalAddress, bool writable)
+void i686_Paging_MapUser(uint32_t *pages, uint32_t address, uint32_t physicalAddress, bool writable)
 {
-  g_UserTable[(address - USER_BASE) / PAGE_SIZE] =
+  pages[(address - USER_BASE) / PAGE_SIZE] =
       physicalAddress | PAGE_PRESENT | PAGE_USER | (writable ? PAGE_WRITABLE : 0);
-  ReloadPages();
 }
 
-void i686_Paging_UnmapAllUser(void)
+void i686_Paging_SetUserPages(uint32_t *pages)
 {
-  memset(g_UserTable, 0, sizeof(g_UserTable));
-  ReloadPages();
+  if (pages != g_UserPages) // reloading them is slow
+  {
+    g_UserPages = pages;
+    g_Directory[USER_BASE / LARGE_PAGE_SIZE] =
+        (pages != NULL) ? (uint32_t)pages | PAGE_PRESENT | PAGE_WRITABLE | PAGE_USER : 0;
+    ReloadPages();
+  }
 }
 
 bool i686_Paging_CheckUser(uint32_t address, uint32_t size, bool writable)
 {
-  if (address < USER_BASE || address > USER_END || size > USER_END - address)
+  if (g_UserPages == NULL || address < USER_BASE || address > USER_END || size > USER_END - address)
   {
     return false;
   }
@@ -84,7 +88,7 @@ bool i686_Paging_CheckUser(uint32_t address, uint32_t size, bool writable)
 
   for (uint32_t page = address & ~(PAGE_SIZE - 1); page < end; page += PAGE_SIZE)
   {
-    if ((g_UserTable[(page - USER_BASE) / PAGE_SIZE] & required) != required)
+    if ((g_UserPages[(page - USER_BASE) / PAGE_SIZE] & required) != required)
     {
       return false;
     }

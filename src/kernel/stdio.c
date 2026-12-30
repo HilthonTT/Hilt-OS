@@ -52,6 +52,11 @@ void putc(char c)
   PrintOrCaptureChar(c, NULL);
 }
 
+void putcUncaptured(char c)
+{
+  PrintChar(c, NULL);
+}
+
 void puts(const char *str)
 {
   while (*str)
@@ -124,4 +129,9 @@ size_t StopCapture(void)
 {
   g_Capture.Data = NULL;
   return g_Capture.Length;
+}
+
+bool IsCapturing(void)
+{
+  return g_Capture.Data != NULL;
 }

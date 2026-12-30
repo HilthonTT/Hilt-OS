@@ -1,5 +1,5 @@
 #include "controls.h"
-#include "window.h"
+#include "style.h"
 
 #define BADGE_SIZE 24
 #define CARD_RADIUS 16
@@ -29,7 +29,7 @@ void CONTROL_DrawSidebarItem(Rect sidebar, int index, SymbolId symbol, uint32_t 
   }
 
   Rect badge = {rect.X + 7, rect.Y + (rect.Height - BADGE_SIZE) / 2, BADGE_SIZE, BADGE_SIZE};
-  GFX_FillGradient(badge, CORNERS_All(BADGE_SIZE / 2), GFX_MixColors(color, 0xFFFFFFFF, 40), color);
+  GFX_FillGradient(badge, CORNERS_All(BADGE_SIZE / 2), COLOR_Mix(color, 0xFFFFFFFF, 40), color);
   SYMBOL_Draw(symbol, badge.X + 4, badge.Y + 4, 0xFFFFFFFF);
   GFX_DrawTextLimited(badge.X + BADGE_SIZE + 10, rect.Y + (rect.Height - FONT_GetLineHeight(FONT_NORMAL)) / 2,
                       rect.Width - BADGE_SIZE - 27, FONT_NORMAL, isSelected ? UI_STRONG : UI_MUTED, label);

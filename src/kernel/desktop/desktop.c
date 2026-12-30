@@ -3,6 +3,7 @@
 #include "graphics.h"
 #include "icons.h"
 #include "image.h"
+#include "program.h"
 #include "wallpaper.h"
 #include "widgets.h"
 #include "window.h"
@@ -30,6 +31,9 @@
 #define SCREEN_MARGIN 16
 #define TICK_INTERVAL 1000 // milliseconds
 #define MAX_DIRTY 16
+#define MAX_WINDOWS (6 + PROCESS_MAX_COUNT)
+#define CASCADE_STEP 32 // between the positions of new windows
+#define CASCADE_COUNT 5
 
 #define DOCK_PADDING 10
 #define DOCK_GAP 12
@@ -48,8 +52,8 @@ typedef struct
 {
   const char *Label;
   IconId Icon;
-  Window *Window; // or what to do, if it is NULL
-  void (*Action)(void);
+  Window *Window; // NULL if it is a program
+  const char *Program;
   bool StartsGroup;
 } DockItem;
 
@@ -57,18 +61,21 @@ static const DockItem g_Dock[] = {
     {"Programs", ICON_LAUNCHER, &g_LauncherWindow, NULL, false},
     {"Terminal", ICON_TERMINAL, &g_TerminalWindow, NULL, true},
     {"Files", ICON_FILES, &g_FilesWindow, NULL, false},
-    {"Notes", ICON_NOTES, &g_NotesWindow, NULL, false},
+    {"Notes", ICON_NOTES, NULL, NOTES_PATH, false},
     {"Pictures", ICON_PICTURES, &g_PicturesWindow, NULL, false},
-    {"Calculator", ICON_CALCULATOR, &g_CalculatorWindow, NULL, false},
-    {"Tetris", ICON_TETRIS, NULL, TERMINAL_StartTetris, false},
+    {"Calculator", ICON_CALCULATOR, NULL, CALCULATOR_PATH, false},
+    {"Tetris", ICON_TETRIS, NULL, TETRIS_PATH, false},
     {"Settings", ICON_SETTINGS, &g_SettingsWindow, NULL, false},
     {"Power", ICON_POWER, &g_PowerWindow, NULL, true},
 };
 
-static Window *g_Windows[] = {
-    // from the back to the front
-    &g_LauncherWindow, &g_PowerWindow, &g_SettingsWindow, &g_CalculatorWindow,
-    &g_PicturesWindow, &g_NotesWindow, &g_FilesWindow, &g_TerminalWindow};
+// From the back to the front. The windows of the kernel are always here, even if they are
+// closed; those of the programs are added after them.
+static Window *g_Windows[MAX_WINDOWS] = {
+    &g_LauncherWindow, &g_PowerWindow, &g_SettingsWindow,
+    &g_PicturesWindow, &g_FilesWindow, &g_TerminalWindow};
+static int g_WindowCount = 6;
+static Window *g_LastFocused = NULL; // to notice when it changes
 
 static bool g_IsRunning = false;
 static bool g_IsPaused = false;
@@ -190,7 +197,7 @@ void WINDOW_Invalidate(const Window *window)
 
 static Window *GetFocused(void)
 {
-  Window *last = g_Windows[SIZE(g_Windows) - 1];
+  Window *last = g_Windows[g_WindowCount - 1];
   return IsVisible(last) ? last : NULL;
 }
 
@@ -227,14 +234,13 @@ static void InvalidateDock(void)
 // others doesn't change.
 static void Reorder(Window *window, bool toFront)
 {
-  int count = SIZE(g_Windows);
   int index = 0;
   while (g_Windows[index] != window)
   {
     index++;
   }
 
-  int target = toFront ? count - 1 : 0;
+  int target = toFront ? g_WindowCount - 1 : 0;
   int step = toFront ? 1 : -1;
   for (; index != target; index += step)
   {
@@ -266,7 +272,7 @@ static void Minimize(Window *window)
 
 void WINDOW_Close(Window *window)
 {
-  if (window->IsOpen && (window->OnClose == NULL || window->OnClose()))
+  if (window->IsOpen && (window->OnClose == NULL || window->OnClose(window)))
   {
     window->IsOpen = false;
     window->IsMinimized = false;
@@ -296,10 +302,63 @@ void WINDOW_Open(Window *window)
   }
   if (!wasOpen && window->OnOpen != NULL)
   {
-    window->OnOpen();
+    window->OnOpen(window);
   }
   InvalidateFrame(window);
   InvalidateDock();
+}
+
+static void PlaceWindow(Window *window)
+{
+  Rect *frame = &window->Frame;
+  int bottom = GetDockRect().Y - SCREEN_MARGIN;
+  if (window->IsPopup)
+  {
+    frame->X = (g_Width - frame->Width) / 2;
+    frame->Y = bottom - frame->Height;
+  }
+  frame->X = max(min(frame->X, g_Width - SCREEN_MARGIN - frame->Width), SCREEN_MARGIN);
+  frame->Y = max(min(frame->Y, bottom - frame->Height), SCREEN_MARGIN);
+}
+
+bool WINDOW_Add(Window *window)
+{
+  static int position = 0;
+  Rect *frame = &window->Frame;
+  int availableHeight = GetDockRect().Y;
+
+  if (g_WindowCount == MAX_WINDOWS || frame->Width > g_Width - 2 * SCREEN_MARGIN ||
+      frame->Height > availableHeight - 2 * SCREEN_MARGIN)
+  {
+    return false;
+  }
+
+  // in the middle, and the next ones around it
+  int offset = ((position++ + CASCADE_COUNT / 2) % CASCADE_COUNT - CASCADE_COUNT / 2) * CASCADE_STEP;
+  frame->X = (g_Width - frame->Width) / 2 + offset;
+  frame->Y = (availableHeight - frame->Height) / 2 + offset;
+  PlaceWindow(window);
+  g_Windows[g_WindowCount++] = window;
+  Reorder(window, false);
+  return true;
+}
+
+void WINDOW_Remove(Window *window)
+{
+  window->IsOpen = false;
+  Hide(window);
+  Reorder(window, true);
+  g_WindowCount--;
+  InvalidateDock();
+
+  if (g_Dragged == window)
+  {
+    g_Dragged = NULL;
+  }
+  if (g_LastFocused == window)
+  {
+    g_LastFocused = NULL;
+  }
 }
 
 static void ToggleMaximized(Window *window)
@@ -318,7 +377,7 @@ static void ToggleMaximized(Window *window)
   window->IsMaximized = !window->IsMaximized;
   if (window->OnResize != NULL)
   {
-    window->OnResize();
+    window->OnResize(window);
   }
   InvalidateFrame(window);
 }
@@ -440,6 +499,11 @@ static Rect GetDockItem(int index)
   return (Rect){dock.X + DOCK_PADDING + GetDockWidth(index + 1) - ICON_SIZE, dock.Y + DOCK_PADDING, ICON_SIZE, ICON_SIZE};
 }
 
+static Window *GetDockWindow(int index) // NULL if the program isn't running
+{
+  return (g_Dock[index].Program != NULL) ? PROGRAM_FindWindow(g_Dock[index].Program) : g_Dock[index].Window;
+}
+
 static int FindDockItem(int x, int y)
 {
   for (size_t i = 0; i < SIZE(g_Dock); i++)
@@ -469,18 +533,19 @@ static void DrawDock(Rect dirty)
   {
     Rect item = GetDockItem(i);
     bool isHovered = (int)i == g_HoveredItem;
+    const Window *window = GetDockWindow(i);
 
     if (g_Dock[i].StartsGroup)
     {
       GFX_FillRect((Rect){item.X - (DOCK_GAP + DOCK_SEPARATOR) / 2, item.Y + 8, 1, ICON_SIZE - 16}, 0x30FFFFFF);
     }
     ICON_Draw(g_Dock[i].Icon, item.X, isHovered ? item.Y - 4 : item.Y);
-    if (g_Dock[i].Window != NULL && g_Dock[i].Window->IsOpen)
+    if (window != NULL && window->IsOpen)
     {
       GFX_FillCircle(item.X + ICON_SIZE / 2, item.Y + ICON_SIZE + 5, 2, UI_STRONG);
     }
 
-    if (isHovered && !(g_Dock[i].Window != NULL && WINDOW_IsFocused(g_Dock[i].Window) && g_Dock[i].Window->IsPopup))
+    if (isHovered && !(window != NULL && WINDOW_IsFocused(window) && window->IsPopup))
     {
       int width = FONT_GetTextWidth(FONT_BOLD, g_Dock[i].Label) + 28;
       Rect tooltip = {item.X + (ICON_SIZE - width) / 2, dock.Y - TOOLTIP_HEIGHT - 8, width, TOOLTIP_HEIGHT};
@@ -546,7 +611,7 @@ static void DrawDirtyAreas(void)
     GFX_SetClip(dirty);
     GFX_DrawBackground();
     WIDGETS_Draw(g_Width);
-    for (size_t j = 0; j < SIZE(g_Windows); j++)
+    for (int j = 0; j < g_WindowCount; j++)
     {
       if (IsVisible(g_Windows[j]))
       {
@@ -587,11 +652,11 @@ static void PressWindow(Window *window)
   }
   else if (RECT_Contains(content, g_MouseX, g_MouseY) && window->OnClick != NULL)
   {
-    window->OnClick(g_MouseX - content.X, g_MouseY - content.Y);
+    window->OnClick(window, g_MouseX - content.X, g_MouseY - content.Y);
   }
   else if (RECT_Contains(sidebar, g_MouseX, g_MouseY) && window->OnSidebarClick != NULL)
   {
-    window->OnSidebarClick(g_MouseX - sidebar.X, g_MouseY - sidebar.Y);
+    window->OnSidebarClick(window, g_MouseX - sidebar.X, g_MouseY - sidebar.Y);
   }
 }
 
@@ -600,29 +665,27 @@ static void HandlePress(void)
   int item = FindDockItem(g_MouseX, g_MouseY);
   if (item >= 0)
   {
-    if (g_Dock[item].Window == NULL)
+    Window *window = GetDockWindow(item);
+    if (window == NULL)
     {
-      g_Dock[item].Action();
+      PROGRAM_Launch(g_Dock[item].Program, NULL);
     }
-    else if (WINDOW_IsFocused(g_Dock[item].Window))
+    else if (!WINDOW_IsFocused(window))
     {
-      if (g_Dock[item].Window->IsPopup)
-      {
-        WINDOW_Close(g_Dock[item].Window);
-      }
-      else
-      {
-        Minimize(g_Dock[item].Window);
-      }
+      WINDOW_Open(window);
+    }
+    else if (window->IsPopup)
+    {
+      WINDOW_Close(window);
     }
     else
     {
-      WINDOW_Open(g_Dock[item].Window);
+      Minimize(window);
     }
     return;
   }
 
-  for (int i = SIZE(g_Windows) - 1; i >= 0; i--)
+  for (int i = g_WindowCount - 1; i >= 0; i--)
   {
     Window *window = g_Windows[i];
     if (IsVisible(window) && RECT_Contains(window->Frame, g_MouseX, g_MouseY))
@@ -683,12 +746,17 @@ static void HandleMouse(MouseEvent event)
   Window *focused = GetFocused();
   if (event.Wheel != 0 && focused != NULL && focused->OnWheel != NULL)
   {
-    focused->OnWheel(event.Wheel);
+    focused->OnWheel(focused, event.Wheel);
   }
 }
 
 static void HandleInput(void)
 {
+  if (PROGRAM_IsStarting())
+  {
+    return; // what is written now is for its window
+  }
+
   MouseEvent event;
   while (MOUSE_TryRead(&event))
   {
@@ -708,9 +776,27 @@ static void HandleInput(void)
     }
     else if (focused != NULL && focused->OnKey != NULL)
     {
-      focused->OnKey(key);
+      focused->OnKey(focused, key);
     }
   }
+}
+
+static void UpdateFocus(void)
+{
+  Window *focused = GetFocused();
+  if (focused == g_LastFocused)
+  {
+    return;
+  }
+  if (g_LastFocused != NULL && g_LastFocused->OnFocus != NULL)
+  {
+    g_LastFocused->OnFocus(g_LastFocused, false);
+  }
+  if (focused != NULL && focused->OnFocus != NULL)
+  {
+    focused->OnFocus(focused, true);
+  }
+  g_LastFocused = focused;
 }
 
 static void LoadWallpaper(void)
@@ -722,11 +808,11 @@ static void LoadWallpaper(void)
 static void Tick(void)
 {
   Invalidate(WIDGETS_Update(g_Width));
-  for (size_t i = 0; i < SIZE(g_Windows); i++)
+  for (int i = 0; i < g_WindowCount; i++)
   {
     if (g_Windows[i]->IsOpen && g_Windows[i]->OnTick != NULL)
     {
-      g_Windows[i]->OnTick();
+      g_Windows[i]->OnTick(g_Windows[i]);
     }
   }
 }
@@ -738,6 +824,7 @@ static void Run(void)
   for (;;)
   {
     HandleInput();
+    UpdateFocus();
 
     if (g_IsNewWallpaper)
     {
@@ -776,20 +863,12 @@ static void LoadConfig(void)
   }
 }
 
-// The windows are placed for the biggest screen
+// They are placed for the biggest screen
 static void PlaceWindows(void)
 {
-  int bottom = GetDockRect().Y - SCREEN_MARGIN;
-  for (size_t i = 0; i < SIZE(g_Windows); i++)
+  for (int i = 0; i < g_WindowCount; i++)
   {
-    Rect *frame = &g_Windows[i]->Frame;
-    if (g_Windows[i]->IsPopup)
-    {
-      frame->X = (g_Width - frame->Width) / 2;
-      frame->Y = bottom - frame->Height;
-    }
-    frame->X = max(min(frame->X, g_Width - SCREEN_MARGIN - frame->Width), SCREEN_MARGIN);
-    frame->Y = max(min(frame->Y, bottom - frame->Height), SCREEN_MARGIN);
+    PlaceWindow(g_Windows[i]);
   }
 }
 
@@ -813,8 +892,8 @@ bool DESKTOP_Start(void)
   g_Pixels = kmalloc(size);
   g_Background = kmalloc(size);
   g_Blurred = kmalloc(size);
-  if (g_Pixels == NULL || g_Background == NULL || g_Blurred == NULL || !NOTES_Initialize() ||
-      !THREAD_Create(Run, THREAD_STACK_SIZE))
+  if (g_Pixels == NULL || g_Background == NULL || g_Blurred == NULL ||
+      !THREAD_Create(Run, THREAD_STACK_SIZE, NULL))
   {
     kfree(g_Pixels);
     kfree(g_Background);
@@ -878,7 +957,7 @@ void DESKTOP_OpenPath(const char *path)
   }
   else
   {
-    NOTES_OpenFile(path);
+    PROGRAM_Launch(NOTES_PATH, path);
   }
 }
 
@@ -886,6 +965,6 @@ void DESKTOP_PrepareShutdown(void)
 {
   if (g_IsRunning)
   {
-    NOTES_Save();
+    PROGRAM_CloseAll();
   }
 }

@@ -48,13 +48,13 @@ static int g_FirstRow = 0;
 static uint32_t g_ChangeCount; // of the file system, when it was read
 
 static void Draw(Window *window, Rect content);
-static void OnClick(int x, int y);
-static void OnWheel(int amount);
-static void OnTick(void);
+static void OnClick(Window *window, int x, int y);
+static void OnWheel(Window *window, int amount);
+static void OnTick(Window *window);
 static void DrawSidebar(Window *window, Rect sidebar);
-static void OnSidebarClick(int x, int y);
-static void LimitScroll(void);
-static void Load(void);
+static void OnSidebarClick(Window *window, int x, int y);
+static void OnResize(Window *window);
+static void OnOpen(Window *window);
 
 Window g_FilesWindow = {
     .Title = "Files",
@@ -63,9 +63,9 @@ Window g_FilesWindow = {
     .CanMaximize = true,
     .DrawSidebar = DrawSidebar,
     .OnSidebarClick = OnSidebarClick,
-    .OnResize = LimitScroll,
+    .OnResize = OnResize,
     .Draw = Draw,
-    .OnOpen = Load,
+    .OnOpen = OnOpen,
     .OnClick = OnClick,
     .OnWheel = OnWheel,
     .OnTick = OnTick,
@@ -148,8 +148,21 @@ static void Load(void)
   LimitScroll();
 }
 
-static void OnTick(void)
+static void OnResize(Window *window)
 {
+  (void)window;
+  LimitScroll();
+}
+
+static void OnOpen(Window *window)
+{
+  (void)window;
+  Load();
+}
+
+static void OnTick(Window *window)
+{
+  (void)window;
   if (g_ChangeCount != FS_GetChangeCount())
   {
     Load();
@@ -280,8 +293,9 @@ static void OpenItem(const Item *item)
   DESKTOP_OpenPath(path);
 }
 
-static void OnSidebarClick(int x, int y)
+static void OnSidebarClick(Window *window, int x, int y)
 {
+  (void)window;
   int index = CONTROL_FindSidebarItem(SIDEBAR_WIDTH, x, y);
   if (index >= 0 && index < (int)SIZE(g_Places))
   {
@@ -289,8 +303,9 @@ static void OnSidebarClick(int x, int y)
   }
 }
 
-static void OnClick(int x, int y)
+static void OnClick(Window *window, int x, int y)
 {
+  (void)window;
   if (RECT_Contains(GetBackButton(), x, y))
   {
     GoTo("..");
@@ -310,8 +325,9 @@ static void OnClick(int x, int y)
   }
 }
 
-static void OnWheel(int amount)
+static void OnWheel(Window *window, int amount)
 {
+  (void)window;
   g_FirstRow += amount;
   LimitScroll();
   WINDOW_Invalidate(&g_FilesWindow);

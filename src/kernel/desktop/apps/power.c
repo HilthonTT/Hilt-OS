@@ -13,8 +13,8 @@
 static const char *g_Message = "What do you want to do?";
 
 static void Draw(Window *window, Rect content);
-static void OnClick(int x, int y);
-static void OnKey(int key);
+static void OnClick(Window *window, int x, int y);
+static void OnKey(Window *window, int key);
 
 Window g_PowerWindow = {
     .Title = "Power",
@@ -42,8 +42,9 @@ static void Draw(Window *window, Rect content)
   }
 }
 
-static void OnClick(int x, int y)
+static void OnClick(Window *window, int x, int y)
 {
+  (void)window;
   if (RECT_Contains(GetButton(0), x, y))
   {
     DESKTOP_PrepareShutdown();
@@ -58,8 +59,9 @@ static void OnClick(int x, int y)
   }
 }
 
-static void OnKey(int key)
+static void OnKey(Window *window, int key)
 {
+  (void)window;
   if (key == KEY_ESCAPE)
   {
     WINDOW_Close(&g_PowerWindow);

@@ -2,62 +2,8 @@
 #include <core/memory.h>
 #include <core/minmax.h>
 #include <drivers/keyboard.h>
-#include <fs/filesystem.h>
-#include <mm/heap.h>
 
 #define TAB_WIDTH 2 // the tab key inserts spaces
-
-bool TEXT_Initialize(TextBuffer *buffer)
-{
-  *buffer = (TextBuffer){.Text = kmalloc(TEXT_MAX_SIZE)};
-  return buffer->Text != NULL;
-}
-
-void TEXT_Free(TextBuffer *buffer)
-{
-  kfree(buffer->Text);
-  buffer->Text = NULL;
-}
-
-const char *TEXT_Load(TextBuffer *buffer, const char *path)
-{
-  FAT_File file;
-
-  buffer->Length = 0;
-  buffer->Cursor = 0;
-  buffer->WantedColumn = 0;
-  buffer->Modified = false;
-
-  if (!FS_Open(path, &file))
-  {
-    return NULL;
-  }
-  if (file.IsDirectory)
-  {
-    return "is a directory";
-  }
-  if (file.Size > TEXT_MAX_SIZE)
-  {
-    return "too big, the limit is 64 KB";
-  }
-  if (FAT_Read(&file, file.Size, buffer->Text) != file.Size)
-  {
-    return "read error";
-  }
-  buffer->Length = file.Size;
-  return NULL;
-}
-
-const char *TEXT_Save(TextBuffer *buffer, const char *path)
-{
-  FAT_Status status = FS_WriteFile(path, buffer->Text, buffer->Length);
-  if (status != FAT_OK)
-  {
-    return FS_GetErrorMessage(status);
-  }
-  buffer->Modified = false;
-  return NULL;
-}
 
 size_t TEXT_GetLineStart(const TextBuffer *buffer, size_t position)
 {

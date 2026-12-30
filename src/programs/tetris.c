@@ -1,4 +1,7 @@
 #include <hilt.h>
+#include <window.h>
+
+// Has its own window on the desktop. Without one, it uses the whole console.
 
 #define BOARD_WIDTH 10
 #define BOARD_HEIGHT 20
@@ -30,7 +33,6 @@ static uint8_t g_Board[BOARD_HEIGHT][BOARD_WIDTH]; // 0 is empty, otherwise kind
 static Piece g_Piece;
 static int g_NextKind;
 static int g_Score = 0, g_Lines = 0;
-static int g_OriginX, g_OriginY;
 
 static bool HasBlock(const Piece *piece, int x, int y)
 {
@@ -66,76 +68,197 @@ static bool TryMove(int dx, int dy, int rotation)
   return true;
 }
 
-// Cells are two characters wide, which makes them almost square
-static void DrawCell(int x, int y, char c, Color color)
+// ---- What is on the board ----
+
+typedef enum
 {
-  Draw(g_OriginX + 2 * x, g_OriginY + y, c, color);
-  Draw(g_OriginX + 2 * x + 1, g_OriginY + y, c, color);
+  CELL_EMPTY,
+  CELL_BLOCK,
+  CELL_GHOST, // where the piece would land
+} CellKind;
+
+typedef struct
+{
+  CellKind Kind;
+  int Piece; // which one the block belongs to
+} Cell;
+
+static bool IsPieceAt(const Piece *piece, int x, int y)
+{
+  x -= piece->X;
+  y -= piece->Y;
+  return x >= 0 && x < PIECE_SIZE && y >= 0 && y < PIECE_SIZE && HasBlock(piece, x, y);
 }
 
-static void DrawGame(void)
+static Piece GetGhost(void)
 {
-  Piece ghost = g_Piece; // where it would land
+  Piece ghost = g_Piece;
   while (Fits(&ghost))
   {
     ghost.Y++;
   }
   ghost.Y--;
+  return ghost;
+}
+
+static Cell GetCell(const Piece *ghost, int x, int y)
+{
+  if (g_Board[y][x])
+  {
+    return (Cell){CELL_BLOCK, g_Board[y][x] - 1};
+  }
+  if (IsPieceAt(&g_Piece, x, y))
+  {
+    return (Cell){CELL_BLOCK, g_Piece.Kind};
+  }
+  return (Cell){IsPieceAt(ghost, x, y) ? CELL_GHOST : CELL_EMPTY, g_Piece.Kind};
+}
+
+static int GetLevel(void)
+{
+  return 1 + g_Lines / LINES_PER_LEVEL;
+}
+
+// ---- In a window ----
+
+#define TILE 24 // pixels
+#define PADDING 20
+#define PANEL_X (PADDING + BOARD_WIDTH * TILE + 20)
+#define PANEL_WIDTH 136
+#define WINDOW_WIDTH (PANEL_X + PANEL_WIDTH + PADDING)
+#define WINDOW_HEIGHT (BOARD_HEIGHT * TILE + PADDING)
+
+static const uint32_t g_WindowColors[PIECE_COUNT] = {
+    0xFF4FC3D9, 0xFFF5B83D, 0xFFA66BE8, 0xFF5CC26E, 0xFFEB5B5B, 0xFF5B84F0, 0xFFFF8A3D};
+
+static bool g_HasWindow = false;
+
+static void DrawTile(int x, int y, uint32_t color)
+{
+  Rect rect = {x + 1, y + 1, TILE - 2, TILE - 2};
+  GFX_FillGradient(rect, CORNERS_All(5), COLOR_Mix(color, 0xFFFFFFFF, 50), color);
+}
+
+static void DrawBox(int y, const char *label, int number)
+{
+  char text[16];
+  Rect rect = {PANEL_X, y, PANEL_WIDTH, 58};
+  snprintf(text, sizeof(text), "%d", number);
+  CONTROL_DrawCard(rect, true, true);
+  GFX_DrawText(PANEL_X + 14, y + 9, FONT_SMALL, UI_MUTED, label);
+  GFX_DrawTextRight(PANEL_X + PANEL_WIDTH - 14, y + 25, FONT_TITLE, UI_STRONG, text);
+}
+
+static void DrawWindow(bool isOver)
+{
+  Rect board = {PADDING, 0, BOARD_WIDTH * TILE, BOARD_HEIGHT * TILE};
+  Piece ghost = GetGhost();
+  Piece next = {g_NextKind, 0, 0, 0};
+
+  GFX_FillRounded(RECT_Grow(board, 4), 10, UI_FIELD);
+  for (int y = 0; y < BOARD_HEIGHT; y++)
+  {
+    for (int x = 0; x < BOARD_WIDTH; x++)
+    {
+      Cell cell = GetCell(&ghost, x, y);
+      int left = board.X + x * TILE;
+      if (cell.Kind == CELL_BLOCK)
+      {
+        DrawTile(left, y * TILE, g_WindowColors[cell.Piece]);
+      }
+      else if (cell.Kind == CELL_GHOST)
+      {
+        GFX_DrawOutline((Rect){left + 2, y * TILE + 2, TILE - 4, TILE - 4}, CORNERS_All(5), 0x90FFFFFF);
+      }
+    }
+  }
+
+  CONTROL_DrawCard((Rect){PANEL_X, 0, PANEL_WIDTH, 112}, true, true);
+  GFX_DrawText(PANEL_X + 14, 9, FONT_SMALL, UI_MUTED, "Next");
+  for (int i = 0; i < PIECE_SIZE * PIECE_SIZE; i++)
+  {
+    if (HasBlock(&next, i % PIECE_SIZE, i / PIECE_SIZE))
+    {
+      DrawTile(PANEL_X + (PANEL_WIDTH - PIECE_SIZE * TILE) / 2 + i % PIECE_SIZE * TILE, 34 + i / PIECE_SIZE * TILE,
+               g_WindowColors[g_NextKind]);
+    }
+  }
+  DrawBox(122, "Score", g_Score);
+  DrawBox(190, "Lines", g_Lines);
+  DrawBox(258, "Level", GetLevel());
+
+  static const char *const help[][2] = {{"Left, right", "move"}, {"Up", "turn"}, {"Down", "faster"}, {"Space", "drop"}, {"Q", "quit"}};
+  for (int i = 0; i < (int)SIZE(help); i++)
+  {
+    GFX_DrawText(PANEL_X + 14, 346 + i * 22, FONT_SMALL, UI_TEXT, help[i][0]);
+    GFX_DrawTextRight(PANEL_X + PANEL_WIDTH - 14, 346 + i * 22, FONT_SMALL, UI_MUTED, help[i][1]);
+  }
+
+  if (isOver)
+  {
+    Rect message = {board.X + 20, 180, board.Width - 40, 110};
+    GFX_FillRounded(RECT_Grow(board, 4), 10, 0x90000000);
+    GFX_FillRounded(message, 16, 0xF0222327);
+    GFX_DrawOutline(message, CORNERS_All(16), UI_OUTLINE);
+    GFX_DrawTextCentered((Rect){message.X, message.Y + 20, message.Width, 28}, FONT_TITLE, UI_STRONG, "Game over");
+    GFX_DrawTextCentered((Rect){message.X, message.Y + 62, message.Width, 20}, FONT_SMALL, UI_MUTED, "Enter: play again");
+  }
+  ShowWindow();
+}
+
+// ---- On the console ----
+
+static int g_OriginX, g_OriginY;
+
+// Cells are two characters wide, which makes them almost square
+static void DrawConsoleCell(int x, int y, char c, Color color)
+{
+  Draw(g_OriginX + 2 * x, g_OriginY + y, c, color);
+  Draw(g_OriginX + 2 * x + 1, g_OriginY + y, c, color);
+}
+
+static void DrawNumber(int y, const char *label, int number)
+{
+  char text[8];
+  int x = g_OriginX + 2 * BOARD_WIDTH + 4;
+  snprintf(text, sizeof(text), "%7d", number);
+  DrawString(x, g_OriginY + y, label, COLOR_MUTED);
+  DrawString(x + 6, g_OriginY + y, text, COLOR_STRONG);
+}
+
+static void DrawConsole(void)
+{
+  Piece ghost = GetGhost();
+  Piece next = {g_NextKind, 0, 0, 0};
 
   for (int y = 0; y < BOARD_HEIGHT; y++)
   {
     for (int x = 0; x < BOARD_WIDTH; x++)
     {
-      int px = x - g_Piece.X;
-      int py = y - g_Piece.Y;
-      int gy = y - ghost.Y;
-      bool inside = px >= 0 && px < PIECE_SIZE;
-
-      if (g_Board[y][x])
-      {
-        DrawCell(x, y, BLOCK, g_Colors[g_Board[y][x] - 1]);
-      }
-      else if (inside && py >= 0 && py < PIECE_SIZE && HasBlock(&g_Piece, px, py))
-      {
-        DrawCell(x, y, BLOCK, g_Colors[g_Piece.Kind]);
-      }
-      else if (inside && gy >= 0 && gy < PIECE_SIZE && HasBlock(&ghost, px, gy))
-      {
-        DrawCell(x, y, '\xB0', COLOR_MUTED);
-      }
-      else
-      {
-        DrawCell(x, y, ' ', COLOR_TEXT);
-      }
+      Cell cell = GetCell(&ghost, x, y);
+      char c = (cell.Kind == CELL_BLOCK) ? BLOCK : (cell.Kind == CELL_GHOST) ? '\xB0' : ' ';
+      DrawConsoleCell(x, y, c, (cell.Kind == CELL_BLOCK) ? g_Colors[cell.Piece] : COLOR_MUTED);
     }
   }
-
-  Piece next = {g_NextKind, 0, 0, 0};
   for (int i = 0; i < PIECE_SIZE * PIECE_SIZE; i++)
   {
     int x = i % PIECE_SIZE;
     int y = i / PIECE_SIZE;
-    DrawCell(BOARD_WIDTH + 2 + x, 2 + y, HasBlock(&next, x, y) ? BLOCK : ' ', g_Colors[g_NextKind]);
+    DrawConsoleCell(BOARD_WIDTH + 2 + x, 2 + y, HasBlock(&next, x, y) ? BLOCK : ' ', g_Colors[g_NextKind]);
   }
+  DrawNumber(8, "Score", g_Score);
+  DrawNumber(9, "Lines", g_Lines);
+  DrawNumber(10, "Level", GetLevel());
 }
 
-static void DrawNumber(int y, const char *label, int number)
+static void StartConsole(void)
 {
-  char text[8] = "       ";
-  int position = sizeof(text) - 2;
-  do
-  {
-    text[position--] = '0' + number % 10;
-    number /= 10;
-  } while (number > 0 && position >= 0);
+  int width, height;
+  GetScreenSize(&width, &height);
+  g_OriginX = (width - 2 * BOARD_WIDTH - 24) / 2;
+  g_OriginY = (height - BOARD_HEIGHT - 1) / 2;
+  ClearScreen();
 
-  int x = g_OriginX + 2 * BOARD_WIDTH + 4;
-  DrawString(x, g_OriginY + y, label, COLOR_MUTED);
-  DrawString(x + 6, g_OriginY + y, text, COLOR_STRONG);
-}
-
-static void DrawFrame(void)
-{
   int right = g_OriginX + 2 * BOARD_WIDTH;
   int bottom = g_OriginY + BOARD_HEIGHT;
 
@@ -159,6 +282,60 @@ static void DrawFrame(void)
     DrawString(right + 4, g_OriginY + 14 + i, help[i], COLOR_MUTED);
   }
 }
+
+// ---- For both ----
+
+static void DrawGame(void)
+{
+  if (g_HasWindow)
+  {
+    DrawWindow(false);
+  }
+  else
+  {
+    DrawConsole();
+  }
+}
+
+// Waits for a key. KEY_NONE if the time ends before.
+static int WaitForKey(uint32_t milliseconds)
+{
+  uint32_t end = GetTime() + milliseconds;
+
+  for (;;)
+  {
+    uint32_t now = GetTime();
+    uint32_t remaining = (end > now) ? end - now : 0;
+
+    if (g_HasWindow)
+    {
+      WindowEvent event;
+      if (!ReadEvent(&event, remaining))
+      {
+        return KEY_NONE;
+      }
+      if (event.Kind == EVENT_CLOSE)
+      {
+        return KEY_ESCAPE;
+      }
+      if (event.Kind == EVENT_KEY)
+      {
+        return event.Value;
+      }
+    }
+    else
+    {
+      int key = TryReadKey();
+      if (key != KEY_NONE || remaining == 0)
+      {
+        return key;
+      }
+      Sleep(min(remaining, 5u));
+    }
+  }
+}
+
+// ---- The game ----
 
 static bool StartPiece(void)
 {
@@ -210,29 +387,21 @@ static bool Land(void)
   return StartPiece();
 }
 
+// Returns false if the user wants to quit
 static bool Play(void)
 {
   uint32_t nextFall = 0;
 
   for (;;)
   {
-    int level = 1 + g_Lines / LINES_PER_LEVEL;
     DrawGame();
-    DrawNumber(8, "Score", g_Score);
-    DrawNumber(9, "Lines", g_Lines);
-    DrawNumber(10, "Level", level);
 
-    int key;
-    while ((key = TryReadKey()) == KEY_NONE && GetTime() < nextFall)
-    {
-      Sleep(5);
-    }
-
-    switch (key)
+    uint32_t now = GetTime();
+    switch (WaitForKey((nextFall > now) ? nextFall - now : 0))
     {
     case 'q':
     case KEY_ESCAPE:
-      return true;
+      return false;
     case KEY_LEFT:
       TryMove(-1, 0, 0);
       break;
@@ -260,29 +429,58 @@ static bool Play(void)
 
     if (GetTime() >= nextFall)
     {
-      nextFall = GetTime() + max(80, 600 - 60 * level);
+      nextFall = GetTime() + max(80, 600 - 60 * GetLevel());
       if (!TryMove(0, 1, 0) && !Land())
       {
-        return false;
+        return true;
       }
     }
   }
 }
 
-int main(void)
+static void Restart(void)
 {
-  int width, height;
-  GetScreenSize(&width, &height);
-  g_OriginX = (width - 2 * BOARD_WIDTH - 24) / 2;
-  g_OriginY = (height - BOARD_HEIGHT - 1) / 2;
-
-  ClearScreen();
-  DrawFrame();
+  memset(g_Board, 0, sizeof(g_Board));
+  g_Score = 0;
+  g_Lines = 0;
   g_NextKind = Random(PIECE_COUNT);
   StartPiece();
-  bool quit = Play();
+}
 
+static void PlayInWindow(void)
+{
+  while (Play())
+  {
+    DrawWindow(true);
+
+    int key;
+    do
+    {
+      key = WaitForKey(1000);
+      if (key == 'q' || key == KEY_ESCAPE)
+      {
+        return;
+      }
+    } while (key != '\n');
+    Restart();
+  }
+}
+
+int main(void)
+{
+  WindowOptions options = {.Title = "Tetris", .Width = WINDOW_WIDTH, .Height = WINDOW_HEIGHT};
+  g_HasWindow = CreateWindow(&options);
+  Restart();
+
+  if (g_HasWindow)
+  {
+    PlayInWindow();
+    return 0;
+  }
+
+  StartConsole();
+  bool isOver = Play();
   ClearScreen();
-  printf("%s Your score: %d, with %d lines\n", quit ? "Bye!" : "Game over!", g_Score, g_Lines);
+  printf("%s Your score: %d, with %d lines\n", isOver ? "Game over!" : "Bye!", g_Score, g_Lines);
   return 0;
 }

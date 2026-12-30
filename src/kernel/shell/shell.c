@@ -97,26 +97,80 @@ static const char *Parse(char *line, ParsedCommand *commandOut)
 }
 
 // Programs are files in /bin, or anywhere else if the name contains a slash
-static bool RunProgram(const ParsedCommand *command, ProcessInput input)
+static bool FindProgram(const char *name, char pathOut[FS_MAX_PATH])
 {
-  const char *name = command->Argv[0];
-  char path[FS_MAX_PATH];
   FAT_File file;
   const char *directory = (strchr(name, '/') != NULL) ? FILES_GetCurrentDirectory() : PROGRAMS_DIRECTORY;
 
-  if (!FS_ResolvePath(directory, name, path) || !FS_Open(path, &file))
-  {
-    return false;
-  }
-  PROCESS_Run(path, command->Argc, (char **)command->Argv, input);
-  return true;
+  return FS_ResolvePath(directory, name, pathOut) && FS_Open(pathOut, &file);
 }
 
 static void Execute(ParsedCommand *command, ProcessInput input)
 {
-  if (!COMMANDS_Execute(command->Argc, command->Argv) && !RunProgram(command, input))
+  char path[FS_MAX_PATH];
+
+  if (COMMANDS_Execute(command->Argc, command->Argv))
+  {
+    return;
+  }
+  if (FindProgram(command->Argv[0], path))
+  {
+    PROCESS_Run(path, command->Argc, command->Argv, input);
+  }
+  else
   {
     eprintf("%s: command not found. Type 'help' for a list of commands.\n", command->Argv[0]);
+  }
+}
+
+// If the line ends with '&', removes it and returns true
+static bool RemoveAmpersand(char *line)
+{
+  size_t length = strlen(line);
+  while (length > 0 && isspace(line[length - 1]))
+  {
+    length--;
+  }
+  if (length == 0 || line[length - 1] != '&')
+  {
+    return false;
+  }
+  line[length - 1] = '\0';
+  return true;
+}
+
+// Starts a program and doesn't wait for it: the shell can be used in the meantime
+static void RunInBackground(char *line)
+{
+  ParsedCommand command;
+  char path[FS_MAX_PATH];
+
+  if (strchr(line, '|') != NULL || strchr(line, '>') != NULL)
+  {
+    eprintf("programs in the background can't use | or >\n");
+    return;
+  }
+
+  const char *error = Parse(line, &command);
+  if (error == NULL && command.Argc == 0)
+  {
+    error = "missing command";
+  }
+  if (error != NULL)
+  {
+    eprintf("%s\n", error);
+  }
+  else if (!FindProgram(command.Argv[0], path))
+  {
+    eprintf("%s: program not found. Commands can't run in the background.\n", command.Argv[0]);
+  }
+  else
+  {
+    int id = PROCESS_Start(path, command.Argc, command.Argv, FILES_GetCurrentDirectory());
+    if (id != 0)
+    {
+      cprintf(COLOR_MUTED, "[%d] %s\n", id, command.Argv[0]);
+    }
   }
 }
 
@@ -203,6 +257,13 @@ void SHELL_Run(void)
     {
       LINE_AddToHistory(line);
     }
-    Run(line);
+    if (RemoveAmpersand(line))
+    {
+      RunInBackground(line);
+    }
+    else
+    {
+      Run(line);
+    }
   }
 }

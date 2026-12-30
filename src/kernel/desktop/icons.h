@@ -1,6 +1,6 @@
 #pragma once
 
-#include "graphics.h"
+#include <stdint.h>
 
 typedef enum
 {
@@ -51,6 +51,7 @@ typedef enum
   SYMBOL_SUN,
   SYMBOL_MOON,
   SYMBOL_ACTIVITY,
+  SYMBOL_COUNT,
 } SymbolId;
 
 #define SYMBOL_SIZE 16

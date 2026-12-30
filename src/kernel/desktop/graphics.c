@@ -13,49 +13,6 @@ static const uint32_t *g_Blurred;
 static int g_Width, g_Height;
 static Rect g_Clip;
 
-// ---- Rectangles ----
-
-bool RECT_Contains(Rect rect, int x, int y)
-{
-  return x >= rect.X && y >= rect.Y && x < rect.X + rect.Width && y < rect.Y + rect.Height;
-}
-
-bool RECT_IsEmpty(Rect rect)
-{
-  return rect.Width <= 0 || rect.Height <= 0;
-}
-
-Rect RECT_Intersect(Rect a, Rect b)
-{
-  int left = max(a.X, b.X);
-  int top = max(a.Y, b.Y);
-  int right = min(a.X + a.Width, b.X + b.Width);
-  int bottom = min(a.Y + a.Height, b.Y + b.Height);
-  return (Rect){left, top, max(right - left, 0), max(bottom - top, 0)};
-}
-
-Rect RECT_Union(Rect a, Rect b)
-{
-  if (RECT_IsEmpty(a))
-  {
-    return b;
-  }
-  if (RECT_IsEmpty(b))
-  {
-    return a;
-  }
-  int left = min(a.X, b.X);
-  int top = min(a.Y, b.Y);
-  int right = max(a.X + a.Width, b.X + b.Width);
-  int bottom = max(a.Y + a.Height, b.Y + b.Height);
-  return (Rect){left, top, right - left, bottom - top};
-}
-
-Rect RECT_Grow(Rect rect, int amount)
-{
-  return (Rect){rect.X - amount, rect.Y - amount, rect.Width + 2 * amount, rect.Height + 2 * amount};
-}
-
 // ---- Pixels ----
 
 void GFX_Initialize(uint32_t *pixels, const uint32_t *background, const uint32_t *blurred, int width, int height)
@@ -94,28 +51,6 @@ uint32_t GFX_SquareRoot(uint32_t value)
     }
   }
   return result;
-}
-
-// Alpha goes from 0 to 256, so there is no need to divide. Red and blue are calculated
-// together: there is enough space between them.
-static inline uint32_t Mix(uint32_t below, uint32_t above, uint32_t alpha)
-{
-  uint32_t redBlue = ((below & 0xFF00FF) * (256 - alpha) + (above & 0xFF00FF) * alpha) >> 8;
-  uint32_t green = ((below & 0x00FF00) * (256 - alpha) + (above & 0x00FF00) * alpha) >> 8;
-  return (redBlue & 0xFF00FF) | (green & 0x00FF00);
-}
-
-// From 0 - 255 to 0 - 256
-static inline uint32_t ToAlpha(uint32_t value)
-{
-  return value + (value >> 7);
-}
-
-uint32_t GFX_MixColors(uint32_t from, uint32_t to, uint32_t position)
-{
-  uint32_t alpha = ToAlpha(position);
-  uint32_t opacity = ((from >> 24) * (256 - alpha) + (to >> 24) * alpha) >> 8;
-  return Mix(from, to, alpha) | (opacity << 24);
 }
 
 // ---- Shapes ----
@@ -171,8 +106,8 @@ static void Fill(Rect rect, Corners corners, uint32_t top, uint32_t bottom, bool
 
   for (int y = visible.Y; y < visible.Y + visible.Height; y++)
   {
-    uint32_t color = (top == bottom) ? top : GFX_MixColors(top, bottom, (y - rect.Y) * OPAQUE / rect.Height);
-    uint32_t alpha = ToAlpha(color >> 24);
+    uint32_t color = (top == bottom) ? top : COLOR_Mix(top, bottom, (y - rect.Y) * OPAQUE / rect.Height);
+    uint32_t alpha = COLOR_ToAlpha(color >> 24);
     uint32_t *line = &g_Pixels[y * g_Width];
     const uint32_t *blurredLine = &g_Blurred[y * g_Width];
     bool hasCorners = y < rect.Y + radius || y >= rect.Y + rect.Height - radius;
@@ -187,12 +122,12 @@ static void Fill(Rect rect, Corners corners, uint32_t top, uint32_t bottom, bool
 
       if (isGlass)
       {
-        uint32_t glass = Mix(blurredLine[x], color, alpha);
-        line[x] = (coverage == OPAQUE) ? glass : Mix(line[x], glass, ToAlpha(coverage));
+        uint32_t glass = COLOR_Blend(blurredLine[x], color, alpha);
+        line[x] = (coverage == OPAQUE) ? glass : COLOR_Blend(line[x], glass, COLOR_ToAlpha(coverage));
       }
       else
       {
-        line[x] = Mix(line[x], color, (coverage == OPAQUE) ? alpha : alpha * ToAlpha(coverage) >> 8);
+        line[x] = COLOR_Blend(line[x], color, (coverage == OPAQUE) ? alpha : alpha * COLOR_ToAlpha(coverage) >> 8);
       }
     }
   }
@@ -238,7 +173,7 @@ static void BlendPixel(int x, int y, uint32_t color, uint32_t coverage)
   if (coverage > 0 && RECT_Contains(g_Clip, x, y))
   {
     uint32_t *pixel = &g_Pixels[y * g_Width + x];
-    *pixel = Mix(*pixel, color, ToAlpha(color >> 24) * ToAlpha(coverage) >> 8);
+    *pixel = COLOR_Blend(*pixel, color, COLOR_ToAlpha(color >> 24) * COLOR_ToAlpha(coverage) >> 8);
   }
 }
 
@@ -378,9 +313,9 @@ void GFX_DrawImage(Rect rect, int radius, const uint32_t *pixels, int width, int
       int sourceX = startX + (x - rect.X) * step;
       int column = min(sourceX >> 8, width - 1);
       int nextColumn = min(column + 1, width - 1);
-      uint32_t above = Mix(line[column], line[nextColumn], sourceX & 0xFF);
-      uint32_t below = Mix(nextLine[column], nextLine[nextColumn], sourceX & 0xFF);
-      BlendPixel(x, y, 0xFF000000 | Mix(above, below, sourceY & 0xFF), GetRoundedCoverage(rect, CORNERS_All(radius), x, y));
+      uint32_t above = COLOR_Blend(line[column], line[nextColumn], sourceX & 0xFF);
+      uint32_t below = COLOR_Blend(nextLine[column], nextLine[nextColumn], sourceX & 0xFF);
+      BlendPixel(x, y, 0xFF000000 | COLOR_Blend(above, below, sourceY & 0xFF), GetRoundedCoverage(rect, CORNERS_All(radius), x, y));
     }
   }
 }
@@ -412,7 +347,7 @@ void GFX_DrawShadow(Rect rect, int radius, int size, uint8_t alpha)
       int distanceX = max(max(innerLeft - x, x - innerRight + 1), 0);
       int distance = (distanceX == 0) ? distanceY : (distanceY == 0) ? distanceX : (int)GFX_SquareRoot(distanceX * distanceX + distanceY * distanceY);
       int strength = max(size - max(distance - radius, 0), 0);
-      line[x] = Mix(line[x], 0, alpha * strength / size * strength / size);
+      line[x] = COLOR_Blend(line[x], 0, alpha * strength / size * strength / size);
     }
   }
 }
@@ -424,7 +359,7 @@ static void DrawGlyph(int x, int y, const Glyph *glyph, uint32_t color)
   Rect rect = {x, y, glyph->Width, glyph->Height};
   Rect visible = RECT_Intersect(rect, g_Clip);
   const uint8_t *pixels = FONT_GetPixels(glyph);
-  uint32_t alpha = ToAlpha(color >> 24);
+  uint32_t alpha = COLOR_ToAlpha(color >> 24);
 
   for (int pixelY = visible.Y; pixelY < visible.Y + visible.Height; pixelY++)
   {
@@ -434,7 +369,7 @@ static void DrawGlyph(int x, int y, const Glyph *glyph, uint32_t color)
     {
       if (source[pixelX] != 0)
       {
-        line[pixelX] = Mix(line[pixelX], color, alpha * ToAlpha(source[pixelX]) >> 8);
+        line[pixelX] = COLOR_Blend(line[pixelX], color, alpha * COLOR_ToAlpha(source[pixelX]) >> 8);
       }
     }
   }

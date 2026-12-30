@@ -151,7 +151,7 @@ static void DrawBlocks(int x, int y, const Block *blocks, int count, int size)
   for (int i = 0; i < count; i++)
   {
     uint32_t color = blocks[i].Color;
-    FillBox(x + blocks[i].X * (size + 1), y + blocks[i].Y * (size + 1), size, size, 2, GFX_MixColors(color, WHITE, 50), color);
+    FillBox(x + blocks[i].X * (size + 1), y + blocks[i].Y * (size + 1), size, size, 2, COLOR_Mix(color, WHITE, 50), color);
   }
 }
 

@@ -22,11 +22,11 @@ typedef struct
 static char g_History[HISTORY_SIZE][SHELL_MAX_LINE];
 static unsigned g_HistoryCount = 0;
 
-static bool g_IsWaiting = false;
+static Line *g_Line = NULL; // the one which is being written, while it waits for a key
 
 bool LINE_IsWaiting(void)
 {
-  return g_IsWaiting;
+  return g_Line != NULL && g_Line->Length == 0;
 }
 
 static unsigned GetOldestHistory(void)
@@ -121,6 +121,32 @@ static void ReplaceText(Line *line, const char *text)
   line->Length = 0;
   PrintRest(line, oldLength);
   InsertText(line, text, strlen(text));
+}
+
+// After something else was printed
+static void PrintAgain(Line *line)
+{
+  size_t cursor = line->Cursor;
+  line->PrintPrompt();
+  line->Cursor = 0;
+  MoveCursor(line, line->Length);
+  MoveCursor(line, cursor);
+}
+
+void LINE_Interrupt(void)
+{
+  if (g_Line != NULL)
+  {
+    putc('\n');
+  }
+}
+
+void LINE_Resume(void)
+{
+  if (g_Line != NULL)
+  {
+    PrintAgain(g_Line);
+  }
 }
 
 // ---- Completion ----
@@ -269,10 +295,8 @@ static void Complete(Line *line)
   if (completion.IsListing)
   {
     putc('\n');
-    line->PrintPrompt();
-    line->Cursor = 0;
-    MoveCursor(line, line->Length);
-    MoveCursor(line, cursor);
+    line->Cursor = cursor;
+    PrintAgain(line);
   }
 }
 
@@ -287,9 +311,9 @@ void LINE_Read(char lineOut[SHELL_MAX_LINE], void (*printPrompt)(void))
 
   for (;;)
   {
-    g_IsWaiting = line.Length == 0;
+    g_Line = &line;
     int key = KEYBOARD_ReadKey(STATUSBAR_Update);
-    g_IsWaiting = false;
+    g_Line = NULL;
 
     switch (key)
     {
@@ -307,15 +331,9 @@ void LINE_Read(char lineOut[SHELL_MAX_LINE], void (*printPrompt)(void))
       return;
 
     case KEY_CTRL('l'):
-    {
-      size_t cursor = line.Cursor;
       CONSOLE_Clear();
-      printPrompt();
-      line.Cursor = 0;
-      MoveCursor(&line, line.Length);
-      MoveCursor(&line, cursor);
+      PrintAgain(&line);
       break;
-    }
 
     case '\t':
       Complete(&line);

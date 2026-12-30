@@ -335,13 +335,6 @@ def test_programs():
         time.sleep(0.5)
         qemu.type("q")
         qemu.wait_for_prompt()
-        qemu.type("tetris\n")
-        time.sleep(0.3)
-        for _ in range(16):  # let the pieces pile up
-            qemu.press("spc", delay=0.04)
-        qemu.wait_for("Game over! Your score: ")
-        qemu.wait_for_prompt()
-
 
 def test_protection():
     """Programs can't break the kernel, or use its memory."""
@@ -352,7 +345,7 @@ def test_protection():
                 "null": "Page Fault", "kernel": "Page Fault", "code": "Page Fault", "stack": "Page Fault",
                 "halt": "General Protection Fault", "divide": "Divide by zero error",
                 "syscall": "invalid pointer in a system call"}.items():
-            check_contains(qemu.run("fault " + kind), f"The program crashed: {reason} at 4000")
+            check_contains(qemu.run("fault " + kind), f"fault crashed: {reason} at 4000")
         check_contains(qemu.run("cat stolen.txt"), "no such file")
 
         for command in ("fault loop", "life", "basic"):
@@ -364,6 +357,134 @@ def test_protection():
 
         check_equal(qemu.run("hello"), "Hello, world!\n")
         check_equal(qemu.run("meminfo"), before)  # no leaks
+
+
+def list_programs(qemu):
+    """Names and processor time (in seconds) of the programs which are running, by id."""
+    lines = [line.split() for line in qemu.run("ps").splitlines()[1:]]
+    return {int(line[0]): (line[1], float(line[4])) for line in lines}
+
+
+def wait_for_programs(qemu, *names):
+    """Waits until only these programs are running."""
+    deadline = time.monotonic() + 10
+    while sorted(name for name, _ in list_programs(qemu).values()) != sorted(names):
+        assert time.monotonic() < deadline, f"{list_programs(qemu)} instead of {names}"
+        time.sleep(0.05)
+
+
+def test_background():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        before = qemu.run("meminfo")
+
+        # all of them get the same share of the processor
+        for _ in range(3):
+            check_contains(qemu.run("fault loop &"), "] fault")
+        begin = list_programs(qemu)
+        time.sleep(3)
+        times = [time_used - begin[id][1] for id, (_, time_used) in list_programs(qemu).items()]
+        assert len(times) == 3 and min(times) > 0.3 and max(times) < 1.2 * min(times), times
+
+        # the others continue, also when one crashes
+        check_equal(qemu.run("cat test.txt | wc"), "0 lines, 5 words, 26 bytes\n")
+        check_contains(qemu.run("kill 2 99"), "99: there is no program")
+        wait_for_programs(qemu, "fault", "fault")
+        qemu.type("fault null &\n")
+        qemu.wait_for("fault crashed: Page Fault")
+        qemu.wait_for_prompt()
+
+        # their output isn't mixed with what is captured
+        qemu.type("hello background &\nhello pipe | wc\n")
+        qemu.wait_for("Hello, background!")
+        qemu.wait_for("1 lines, 2 words, 13 bytes")
+        qemu.wait_for_prompt()
+
+        # Ctrl+C is only for the one in the foreground
+        qemu.type("fault loop\n")
+        time.sleep(0.2)
+        qemu.press("ctrl", "c")
+        qemu.wait_for("^C")
+        qemu.wait_for_prompt()
+        wait_for_programs(qemu, "fault", "fault")
+        qemu.run("kill 1 3")
+        wait_for_programs(qemu)
+
+        check_contains(qemu.run("ls | wc &"), "can't use")
+        check_contains(qemu.run("ls &"), "program not found")
+        check_equal(qemu.run("&"), "missing command\n")
+        check_equal(qemu.run("meminfo"), before)  # no leaks
+
+        for _ in range(16):
+            qemu.run("fault loop &")
+        check_contains(qemu.run("hello"), "Too many programs")
+        qemu.run("kill " + " ".join(map(str, list_programs(qemu))))
+        wait_for_programs(qemu)
+        check_equal(qemu.run("meminfo"), before)
+
+
+def find_close_button(width, height, index):
+    """Where it is in the window of a program, which was the first (0), second... to be opened."""
+    offset = 32 * (0, 1, 2, -2, -1)[index % 5]
+    left, top = (1280 - width) // 2 + offset, (718 - height) // 2 + offset
+    return left + width - 28, top + 28
+
+
+def test_program_windows():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        before = qemu.run("meminfo")
+
+        # the shell can be used while the window is open
+        close_button = find_close_button(434, 572, 0)  # of the game
+        desktop = int.from_bytes(qemu.read_pixel(*close_button), "big")
+        qemu.type("tetris\n")
+        qemu.wait_for_prompt()
+        qemu.type(" " * 16, delay=0.03)
+        assert int.from_bytes(qemu.read_pixel(*close_button), "big") != desktop
+        qemu.click_dock("terminal")
+        wait_for_programs(qemu, "tetris")
+        qemu.click_dock("tetris")
+        qemu.type("q")
+        time.sleep(0.3)  # then, the terminal is in front again
+        wait_for_programs(qemu)
+
+        # what is written before the window appears isn't lost
+        qemu.click_dock("notes")
+        qemu.type("one\n")
+        qemu.click_dock("calculator")
+        qemu.type("6*7\n")
+        qemu.click_dock("notes")
+        qemu.type("two")
+        qemu.press("ctrl", "s")
+        qemu.click_dock("terminal")
+        wait_for_programs(qemu, "notes", "calcpad")
+        check_equal(qemu.run("cat notes.txt"), "one\ntwo")
+        qemu.run("rm notes.txt")
+        qemu.run("kill " + " ".join(map(str, list_programs(qemu))))
+        wait_for_programs(qemu)
+
+        # wrong contents don't break the desktop
+        qemu.type("fault window\n")
+        qemu.wait_for("refused refused refused refused refused accepted")
+        qemu.wait_for("fault crashed: invalid pointer in a system call")
+        time.sleep(0.3)
+        wait_for_programs(qemu)
+
+        # a program which doesn't answer stops when its window is closed twice
+        qemu.type("fault hang\n")
+        time.sleep(0.5)
+        qemu.click_dock("files")  # the desktop works
+        qemu.click_dock("files")
+        qemu.click_dock("terminal")
+        wait_for_programs(qemu, "fault")
+        qemu.click_dock("terminal")  # minimizes it
+        for _ in range(2):
+            qemu.click(*find_close_button(300, 252, 4))
+        qemu.click_dock("terminal")
+        wait_for_programs(qemu)
+        qemu.wait_for_prompt()
+        check_equal(qemu.run("meminfo"), before)
 
 
 def test_basic():
@@ -595,6 +716,16 @@ def test_little_memory_without_desktop():
         qemu.wait_for_prompt()
         check_contains(qemu.run("sysinfo"), "VBE framebuffer, 156x44")
         check_contains(qemu.run("open test.txt"), "needs the desktop")
+        check_contains(qemu.run("calcpad"), "needs the desktop")
+        qemu.wait_for_prompt()
+
+        # programs which can have a window use the whole screen instead
+        qemu.type("tetris\n")
+        time.sleep(0.3)
+        for _ in range(16):  # let the pieces pile up
+            qemu.press("spc", delay=0.04)
+        qemu.wait_for("Game over! Your score: ")
+        qemu.wait_for_prompt()
         check_equal(qemu.run("cat readme.txt | grep hilt | wc"), "1 lines, 4 words, 20 bytes\n")
 
 

@@ -1,16 +1,13 @@
 #pragma once
 
+#include "color.h"
 #include "font.h"
+#include "rect.h"
 #include <stdbool.h>
 #include <stdint.h>
 
 // Drawing with transparency and smooth edges, to a buffer in memory. Colors are
 // 0xAARRGGBB.
-
-typedef struct
-{
-  int X, Y, Width, Height;
-} Rect;
 
 // Radius of each corner of a shape
 typedef struct
@@ -26,12 +23,6 @@ static inline Corners CORNERS_All(int radius)
 // For the functions with small details: they use sixteenths of a pixel. The middle of the
 // pixel x is at x * GFX_SUBPIXELS.
 #define GFX_SUBPIXELS 16
-
-bool RECT_Contains(Rect rect, int x, int y);
-bool RECT_IsEmpty(Rect rect);
-Rect RECT_Intersect(Rect a, Rect b);
-Rect RECT_Union(Rect a, Rect b);
-Rect RECT_Grow(Rect rect, int amount); // in all directions
 
 // The background has the size of the screen. The blurred one is seen through the glass.
 void GFX_Initialize(uint32_t *pixels, const uint32_t *background, const uint32_t *blurred, int width, int height);
@@ -69,8 +60,5 @@ void GFX_DrawTextLimited(int x, int y, int width, FontId font, uint32_t color, c
 
 // A character of the terminal, 8x16 pixels
 void GFX_DrawTerminalGlyph(int x, int y, const uint8_t *glyph, uint32_t color);
-
-// Between two colors; the position goes from 0 to 255
-uint32_t GFX_MixColors(uint32_t from, uint32_t to, uint32_t position);
 
 uint32_t GFX_SquareRoot(uint32_t value);

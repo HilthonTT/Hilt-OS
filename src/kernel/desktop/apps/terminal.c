@@ -31,7 +31,7 @@ static int g_CursorX = -1, g_CursorY = -1; // -1 if it is hidden
 static Rect g_Changed;
 
 static void Draw(Window *window, Rect content);
-static void OnKey(int key);
+static void OnKey(Window *window, int key);
 
 Window g_TerminalWindow = {
     .Title = "Terminal",
@@ -105,8 +105,9 @@ static void Draw(Window *window, Rect content)
   }
 }
 
-static void OnKey(int key)
+static void OnKey(Window *window, int key)
 {
+  (void)window;
   KEYBOARD_SendToConsole(key);
 }
 
@@ -168,9 +169,4 @@ void TERMINAL_RunCommand(const char *command)
     KEYBOARD_SendToConsole(*command);
   }
   KEYBOARD_SendToConsole('\n');
-}
-
-void TERMINAL_StartTetris(void)
-{
-  TERMINAL_RunCommand("tetris");
 }

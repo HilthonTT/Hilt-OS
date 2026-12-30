@@ -72,9 +72,9 @@ static void Blur(const uint32_t *pixels, uint32_t *blurred, int width, int heigh
       int block = min(x / BLOCK_SIZE, blocks - 1);
       int positionX = x % BLOCK_SIZE * 256 / BLOCK_SIZE;
       int positionY = y % BLOCK_SIZE * 256 / BLOCK_SIZE;
-      uint32_t top = GFX_MixColors(lines[0][block], lines[0][block + 1], positionX);
-      uint32_t bottom = GFX_MixColors(lines[1][block], lines[1][block + 1], positionX);
-      blurred[y * width + x] = AddNoise(GFX_MixColors(top, bottom, positionY), Hash(y * width + x));
+      uint32_t top = COLOR_Mix(lines[0][block], lines[0][block + 1], positionX);
+      uint32_t bottom = COLOR_Mix(lines[1][block], lines[1][block + 1], positionX);
+      blurred[y * width + x] = AddNoise(COLOR_Mix(top, bottom, positionY), Hash(y * width + x));
     }
   }
 }
@@ -104,7 +104,7 @@ bool WALLPAPER_Load(const char *path, uint32_t *pixels, uint32_t *blurred, int w
   {
     for (int i = 0; i < width * height; i++)
     {
-      pixels[i] = AddNoise(GFX_MixColors(FALLBACK_TOP, FALLBACK_BOTTOM, i / width * 255 / height), Hash(i));
+      pixels[i] = AddNoise(COLOR_Mix(FALLBACK_TOP, FALLBACK_BOTTOM, i / width * 255 / height), Hash(i));
     }
   }
   Blur(pixels, blurred, width, height);

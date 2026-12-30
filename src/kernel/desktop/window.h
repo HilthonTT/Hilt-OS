@@ -1,25 +1,8 @@
 #pragma once
 
 #include "graphics.h"
+#include "style.h"
 #include <stdbool.h>
-
-// ---- Colors ----
-
-#define UI_GLASS_TOP 0xB4303138 // over the blurred background
-#define UI_GLASS_BOTTOM 0xD6121317
-#define UI_OUTLINE 0x24FFFFFF
-#define UI_CARD 0x12FFFFFF
-#define UI_CARD_ACTIVE 0x30FFFFFF
-#define UI_FIELD 0x70000000
-#define UI_STRONG 0xFFFFFFFF
-#define UI_TEXT 0xFFDCDCE0
-#define UI_MUTED 0xFF9A9BA3
-#define UI_DARK 0xFF17181B // on something bright
-#define UI_ACCENT 0xFFFF7A33
-#define UI_ACCENT_DARK 0xFFF2551F
-#define UI_ERROR 0xFFFF6B6B
-
-// ---- Windows ----
 
 // A window has a content panel and, optionally, a sidebar at its left
 typedef struct Window
@@ -35,24 +18,25 @@ typedef struct Window
   // which doesn't include the top of the window.
   void (*Draw)(struct Window *window, Rect content);
   void (*DrawSidebar)(struct Window *window, Rect sidebar);
-  void (*OnOpen)(void);
-  void (*OnClick)(int x, int y);
-  void (*OnSidebarClick)(int x, int y);
-  void (*OnWheel)(int amount);
-  void (*OnKey)(int key);
-  void (*OnResize)(void);
-  void (*OnTick)(void);    // every second, while it is open
-  bool (*OnClose)(void);   // false to stay open
+  void (*OnOpen)(struct Window *window);
+  void (*OnClick)(struct Window *window, int x, int y);
+  void (*OnSidebarClick)(struct Window *window, int x, int y);
+  void (*OnWheel)(struct Window *window, int amount);
+  void (*OnKey)(struct Window *window, int key);
+  void (*OnResize)(struct Window *window);
+  void (*OnFocus)(struct Window *window, bool isFocused);
+  void (*OnTick)(struct Window *window);  // every second, while it is open
+  bool (*OnClose)(struct Window *window); // false to stay open
 
   // used by desktop.c
   bool IsOpen, IsMinimized, IsMaximized;
   Rect NormalFrame; // when it isn't maximized
 } Window;
 
-#define WINDOW_HEADER_HEIGHT 52
-#define WINDOW_RADIUS 20
-#define WINDOW_INNER_RADIUS 6
-#define WINDOW_GAP 8 // between the sidebar and the content
+// Adds a window to the desktop, still closed, and chooses its position. False if there
+// are too many.
+bool WINDOW_Add(Window *window);
+void WINDOW_Remove(Window *window);
 
 Rect WINDOW_GetContent(const Window *window);
 Rect WINDOW_GetSidebar(const Window *window);

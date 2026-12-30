@@ -15,6 +15,8 @@
 #include <hal/hal.h>
 #include <mm/heap.h>
 #include <mm/memory_map.h>
+#include <process/process.h>
+#include <limits.h>
 #include <stdio.h>
 #include <version.h>
 
@@ -89,6 +91,43 @@ static void calc(int argc, char **argv)
 
   printf("%lld", result);
   cprintf(COLOR_MUTED, "  0x%llx\n", (unsigned long long)result);
+}
+
+static void ps(int argc, char **argv)
+{
+  (void)argc, (void)argv;
+  cprintf(COLOR_MUTED, "   Id  Program       Memory    Processor time\n");
+  for (int i = 0; i < PROCESS_MAX_COUNT; i++)
+  {
+    const Process *process = PROCESS_Get(i);
+    if (process != NULL)
+    {
+      printf("%5d  %-12s %4lu KB  %8lu.%03lu s\n", process->Id, PROCESS_GetName(process),
+             process->MemorySize / 1024, process->ProcessorTime / 1000, process->ProcessorTime % 1000);
+    }
+  }
+}
+
+static void kill(int argc, char **argv)
+{
+  for (int i = 1; i < argc; i++)
+  {
+    long long id;
+    Process *process = NULL;
+    if (CALCULATOR_Evaluate(argv[i], &id) == NULL && id > 0 && id <= INT_MAX)
+    {
+      process = PROCESS_Find(id);
+    }
+
+    if (process != NULL)
+    {
+      process->MustStop = true;
+    }
+    else
+    {
+      eprintf("%s: there is no program with this id, see 'ps'\n", argv[i]);
+    }
+  }
 }
 
 static void history(int argc, char **argv)
@@ -224,6 +263,8 @@ static const Command g_Commands[] = {
     {"sysinfo", "", "Show information about the system", 0, sysinfo},
     {"meminfo", "", "Show the memory map and heap usage", 0, meminfo},
     {"uptime", "", "Show how long the system has been running", 0, uptime},
+    {"ps", "", "Show the programs which are running", 0, ps},
+    {"kill", "<id>...", "Stop programs", 1, kill},
     {"crash", "", "Divide by zero, to see a kernel panic", 0, crash},
     {"reboot", "", "Restart the computer", 0, reboot},
     {"shutdown", "", "Turn off the computer", 0, shutdown},

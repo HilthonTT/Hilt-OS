@@ -3,26 +3,18 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// Text which is being edited, for the editors of the terminal and of the desktop
+// Text which is being edited, for the "edit" command and for the Notes program
 
 #define TEXT_MAX_SIZE (64 * 1024)
 
 typedef struct
 {
-  char *Text; // allocated by TEXT_Initialize; it isn't null terminated
+  char *Text; // TEXT_MAX_SIZE bytes; it isn't null terminated
   size_t Length;
   size_t Cursor;
   int WantedColumn; // where the cursor goes when moving to a longer line
   bool Modified;
 } TextBuffer;
-
-bool TEXT_Initialize(TextBuffer *buffer); // false if there isn't enough memory
-void TEXT_Free(TextBuffer *buffer);
-
-// These return NULL, or an error message. A file which doesn't exist is empty, and it
-// is created by TEXT_Save. The path must be absolute.
-const char *TEXT_Load(TextBuffer *buffer, const char *path);
-const char *TEXT_Save(TextBuffer *buffer, const char *path);
 
 size_t TEXT_GetLineStart(const TextBuffer *buffer, size_t position);
 size_t TEXT_GetLineEnd(const TextBuffer *buffer, size_t position);

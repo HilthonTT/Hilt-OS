@@ -23,10 +23,10 @@ static char g_Path[FS_MAX_PATH] = WALLPAPER_DEFAULT;
 static Image g_Image;
 
 static void Draw(Window *window, Rect content);
-static void OnOpen(void);
-static void OnClick(int x, int y);
-static void OnKey(int key);
-static bool OnClose(void);
+static void OnOpen(Window *window);
+static void OnClick(Window *window, int x, int y);
+static void OnKey(Window *window, int key);
+static bool OnClose(Window *window);
 
 Window g_PicturesWindow = {
     .Title = "Pictures",
@@ -47,13 +47,15 @@ static void Load(void)
   WINDOW_Invalidate(&g_PicturesWindow);
 }
 
-static void OnOpen(void)
+static void OnOpen(Window *window)
 {
+  (void)window;
   Load();
 }
 
-static bool OnClose(void)
+static bool OnClose(Window *window)
 {
+  (void)window;
   IMAGE_Free(&g_Image); // it is big
   return true;
 }
@@ -164,8 +166,9 @@ static void Draw(Window *window, Rect content)
   CONTROL_DrawButton(CONTROL_Place(content, GetButton(2)), BUTTON_PRIMARY, "Use as wallpaper");
 }
 
-static void OnClick(int x, int y)
+static void OnClick(Window *window, int x, int y)
 {
+  (void)window;
   if (RECT_Contains(GetButton(0), x, y))
   {
     GoToNeighbor(false);
@@ -180,8 +183,9 @@ static void OnClick(int x, int y)
   }
 }
 
-static void OnKey(int key)
+static void OnKey(Window *window, int key)
 {
+  (void)window;
   if (key == KEY_LEFT || key == KEY_RIGHT)
   {
     GoToNeighbor(key == KEY_RIGHT);

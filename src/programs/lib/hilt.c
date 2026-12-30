@@ -1,8 +1,7 @@
 #include "hilt.h"
 #include <core/format.h>
-#include <sys/syscall.h>
 
-static int Call(Syscall number, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+int SystemCall(Syscall number, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
 {
   int result;
   __asm__ volatile("int %1"
@@ -16,7 +15,7 @@ void Exit(int code)
 {
   for (;;)
   {
-    Call(SYSCALL_EXIT, code, 0, 0, 0);
+    SystemCall(SYSCALL_EXIT, code, 0, 0, 0);
   }
 }
 
@@ -28,7 +27,7 @@ typedef struct
 
 static void Flush(OutputBuffer *buffer)
 {
-  Call(SYSCALL_WRITE, (uint32_t)buffer->Data, buffer->Length, 0, 0);
+  SystemCall(SYSCALL_WRITE, (uint32_t)buffer->Data, buffer->Length, 0, 0);
   buffer->Length = 0;
 }
 
@@ -54,39 +53,70 @@ void printf(const char *fmt, ...)
   Flush(&buffer);
 }
 
+typedef struct
+{
+  char *Text;
+  size_t Size, Length;
+} StringBuffer;
+
+static void AppendChar(char c, void *context)
+{
+  StringBuffer *buffer = (StringBuffer *)context;
+  if (buffer->Length + 1 < buffer->Size)
+  {
+    buffer->Text[buffer->Length++] = c;
+  }
+}
+
+void snprintf(char *text, size_t size, const char *fmt, ...)
+{
+  StringBuffer buffer = {text, size, 0};
+
+  va_list args;
+  va_start(args, fmt);
+  FormatV(AppendChar, &buffer, fmt, args);
+  va_end(args);
+  text[buffer.Length] = '\0';
+}
+
 void SetColor(Color color)
 {
-  Call(SYSCALL_SET_COLOR, color, 0, 0, 0);
+  SystemCall(SYSCALL_SET_COLOR, color, 0, 0, 0);
 }
 
 int ReadKey(void)
 {
-  return Call(SYSCALL_READ_KEY, true, 0, 0, 0);
+  return SystemCall(SYSCALL_READ_KEY, true, 0, 0, 0);
 }
 
 int TryReadKey(void)
 {
-  return Call(SYSCALL_READ_KEY, false, 0, 0, 0);
+  return SystemCall(SYSCALL_READ_KEY, false, 0, 0, 0);
 }
 
 void Sleep(uint32_t milliseconds)
 {
-  Call(SYSCALL_SLEEP, milliseconds, 0, 0, 0);
+  SystemCall(SYSCALL_SLEEP, milliseconds, 0, 0, 0);
 }
 
 uint32_t GetTime(void)
 {
-  return Call(SYSCALL_GET_TIME, 0, 0, 0, 0);
+  return SystemCall(SYSCALL_GET_TIME, 0, 0, 0, 0);
 }
 
 int ReadFile(const char *path, void *buffer, uint32_t size)
 {
-  return Call(SYSCALL_READ_FILE, (uint32_t)path, (uint32_t)buffer, size, 0);
+  return SystemCall(SYSCALL_READ_FILE, (uint32_t)path, (uint32_t)buffer, size, 0);
 }
 
 bool WriteFile(const char *path, const void *data, uint32_t size)
 {
-  return Call(SYSCALL_WRITE_FILE, (uint32_t)path, (uint32_t)data, size, 0) == 0;
+  return SystemCall(SYSCALL_WRITE_FILE, (uint32_t)path, (uint32_t)data, size, 0) == 0;
+}
+
+bool ReadDirectory(const char *path, uint32_t index, DirectoryEntry *entryOut)
+{
+  return SystemCall(SYSCALL_READ_DIRECTORY, (uint32_t)path, index, (uint32_t)entryOut, 0) == 1;
 }
 
 static void __attribute__((noreturn)) Fail(const char *name, const char *error)
@@ -112,7 +142,7 @@ uint32_t ReadText(const char *path, char *buffer, uint32_t size)
   else
   {
     int read;
-    while (length < size && (read = Call(SYSCALL_READ_INPUT, (uint32_t)&buffer[length], size - length, 0, 0)) > 0)
+    while (length < size && (read = SystemCall(SYSCALL_READ_INPUT, (uint32_t)&buffer[length], size - length, 0, 0)) > 0)
     {
       length += read;
     }
@@ -149,19 +179,19 @@ char *NextLine(char **position)
 
 void ClearScreen(void)
 {
-  Call(SYSCALL_CLEAR, 0, 0, 0, 0);
+  SystemCall(SYSCALL_CLEAR, 0, 0, 0, 0);
 }
 
 void GetScreenSize(int *widthOut, int *heightOut)
 {
-  uint32_t size = Call(SYSCALL_GET_SCREEN, 0, 0, 0, 0);
+  uint32_t size = SystemCall(SYSCALL_GET_SCREEN, 0, 0, 0, 0);
   *widthOut = size & 0xFFFF;
   *heightOut = size >> 16;
 }
 
 void Draw(int x, int y, char c, Color color)
 {
-  Call(SYSCALL_DRAW, x, y, (uint8_t)c, color);
+  SystemCall(SYSCALL_DRAW, x, y, (uint8_t)c, color);
 }
 
 void DrawString(int x, int y, const char *text, Color color)
