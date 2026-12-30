@@ -14,10 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 
-from qemu import Qemu  # noqa: E402
+from qemu import Qemu, dock_position  # noqa: E402
 
 OUTPUT_DIR = ROOT / "docs" / "images"
 TYPING_DELAY = 0.04
+TERMINAL_CROP = "860:656:344:46"
 
 
 def ffmpeg(*arguments):
@@ -104,32 +105,130 @@ def type_slowly(qemu, text):
     qemu.type(text, delay=TYPING_DELAY)
 
 
-def capture_shell():
-    # -S: the recording starts before the first instruction
-    with Qemu("floppy", ["-S"]) as qemu:
-        with Recorder(qemu, "boot"):
-            qemu.command("cont")
-            qemu.wait_for_prompt()
-            time.sleep(1.5)
-            for command in ("sysinfo", "ls", "cd docs", "cat boot.txt", "calc (1 + 2) * 0x10", "cd ..", "sysinfo > info.txt", "tree"):
-                type_slowly(qemu, command + "\n")
-                qemu.wait_for_prompt()
-                time.sleep(1)
+class Mouse:
+    """Moves the mouse smoothly, like a person would do it."""
+
+    def __init__(self, qemu, x=600, y=640):
+        self._qemu = qemu
+        self._x, self._y = x, y
+        qemu.move_mouse(x, y)
+
+    def go(self, x, y, duration=0.45):
+        start_x, start_y = self._x, self._y
+        steps = max(int(duration / 0.02), 1)
+        for step in range(1, steps + 1):
+            position = step / steps
+            position = position * position * (3 - 2 * position)  # slower at both ends
+            new_x, new_y = (round(start + (end - start) * position) for start, end in ((start_x, x), (start_y, y)))
+            self._qemu.move_mouse_by(new_x - self._x, new_y - self._y)
+            self._x, self._y = new_x, new_y
+            time.sleep(0.01)
+        time.sleep(0.15)
+
+    def click(self, x, y):
+        self.go(x, y)
+        self._qemu.hold_button(True)
+        self._qemu.hold_button(False)
+        time.sleep(0.5)
+
+    def click_dock(self, name):
+        self.click(*dock_position(name))
+
+    def drag(self, from_x, from_y, to_x, to_y):
+        self.go(from_x, from_y)
+        self._qemu.hold_button(True)
+        self.go(to_x, to_y, 0.8)
+        self._qemu.hold_button(False)
+
+
+def capture_desktop():
+    with Qemu("disk") as qemu:
+        qemu.wait_for_prompt()
+        mouse = Mouse(qemu)
+        with Recorder(qemu, "desktop", fps=10, width=900, colors=160):
+            time.sleep(1)
+            type_slowly(qemu, "sysinfo\n")
+            time.sleep(1.2)
+
+            mouse.click_dock("terminal")  # minimizes it
+            mouse.click_dock("files")
+            time.sleep(0.4)
+            mouse.click(470, 256)  # Pictures
+            mouse.click(470, 180)  # Home
+            mouse.click(666, 344)  # readme.txt
+            time.sleep(1)
+            mouse.drag(800, 146, 700, 200)
+            mouse.click_dock("notes")
+            mouse.click_dock("files")
+            mouse.click_dock("files")
+
+            mouse.click_dock("calculator")
+            type_slowly(qemu, "(12+30)*100")
+            time.sleep(0.3)
+            mouse.click(1012, 588)  # =
+            time.sleep(0.6)
+            mouse.click_dock("calculator")
+
+            mouse.click_dock("settings")
+            for index in (1, 2, 0):
+                mouse.click(714 + 174 * index, 248)
+                time.sleep(1.4)
+            mouse.click_dock("settings")
+
+            mouse.click_dock("launcher")
+            time.sleep(0.6)
+            mouse.click(400, 626)  # Tetris
+            time.sleep(0.5)
+            for keys in (["left"] * 4, ["right"] * 4, ["left"], ["up", "right", "right"], []):
+                for key in keys:
+                    qemu.press(key, delay=0.06)
+                qemu.press("spc")
+                time.sleep(0.5)
+            qemu.type("q")
             time.sleep(1.5)
 
 
 def capture_screenshots():
     with Qemu("disk") as qemu:
         qemu.wait_for_prompt()
-        take_screenshot(qemu, "boot")
-        qemu.run("help")
-        take_screenshot(qemu, "help")
-
         qemu.run("clear")
-        for command in ("sysinfo", "meminfo", "tree", "hexdump test.txt", "calc (1 + 2) * 0x10", "cat nothing"):
+        for command in ("sysinfo", "ls", "help | grep file", "cat readme.txt | sort | wc", "calc (1 + 2) * 0x10",
+                        "fault kernel", "cat nothing"):
             qemu.run(command)
-        take_screenshot(qemu, "commands")
+        take_screenshot(qemu, "terminal")
 
+        # some windows next to each other
+        qemu.click_dock("terminal")
+        qemu.click_dock("files")
+        mouse = Mouse(qemu)
+        mouse.drag(700, 136, 612, 90)
+        qemu.click_dock("calculator")
+        qemu.type("12*(3+4)\n")
+        mouse = Mouse(qemu)
+        mouse.drag(860, 175, 1050, 205)
+        mouse.go(870, 640)
+        take_screenshot(qemu, "desktop")
+        qemu.click_dock("calculator")
+        qemu.click_dock("files")
+
+        qemu.click_dock("launcher")
+        time.sleep(0.5)
+        take_screenshot(qemu, "launcher")
+
+        qemu.click_dock("settings")
+        qemu.click(714 + 174 * 2, 248)
+        time.sleep(1.5)
+        take_screenshot(qemu, "night")
+        qemu.click(714 + 174, 248)
+        time.sleep(1.5)
+        qemu.click_dock("settings")
+        qemu.click_dock("notes")
+        qemu.type("Ideas for Hilt OS\n\n- write a network driver\n- run more than one program\n- beat my Tetris record")
+        qemu.press("ctrl", "s")
+        time.sleep(1.2)
+        take_screenshot(qemu, "forest")
+
+        qemu.click_dock("terminal")
         qemu.run("clear")
         qemu.type("crash\n")
         qemu.wait_for("The system has been halted")
@@ -148,34 +247,25 @@ def capture_gradient():
         qemu.wait_for_prompt()
         qemu.type("gradient\n")
         time.sleep(1)
-        take_screenshot(qemu, "gradient")
         with Recorder(qemu, "gradient", fps=10, width=384, colors=128):
             time.sleep(3)
 
 
-def capture_editor():
-    with Qemu() as qemu:
+def capture_basic():
+    with Qemu("disk") as qemu:
         qemu.wait_for_prompt()
         qemu.run("clear")
-        with Recorder(qemu, "editor"):
+        with Recorder(qemu, "basic", width=860, crop=TERMINAL_CROP):
             time.sleep(0.5)
-            type_slowly(qemu, "edit notes.txt\n")
-            time.sleep(0.8)
-            type_slowly(qemu, "Things to do\n\n- write an operating system\n- play snake\n")
-            for _ in range(2):
-                qemu.press("up", delay=TYPING_DELAY)
-                time.sleep(0.2)
-            qemu.press("end", delay=TYPING_DELAY)
-            type_slowly(qemu, " (done)")
-            take_screenshot(qemu, "editor")
-            qemu.press("ctrl", "s")
-            time.sleep(1)
-            qemu.press("ctrl", "q")
-            qemu.wait_for_prompt()
-            time.sleep(0.4)
-            type_slowly(qemu, "cat notes.txt\n")
-            qemu.wait_for_prompt()
-            time.sleep(1.5)
+            type_slowly(qemu, "basic\n")
+            for line in ("10 FOR I = 1 TO 5", "20 PRINT I; \" squared is \"; I * I", "30 NEXT I", "RUN"):
+                time.sleep(0.3)
+                type_slowly(qemu, line + "\n")
+            time.sleep(1.2)
+            type_slowly(qemu, "SAVE squares.bas\nEXIT\n")
+            time.sleep(0.5)
+            type_slowly(qemu, "basic squares.bas | grep 16\n")
+            time.sleep(2)
 
 
 def find_tile(image, color):
@@ -190,12 +280,12 @@ def find_tile(image, color):
     return None
 
 
-# where src/kernel/apps/snake.c draws the board on a 1024x768 screen, in pixels
+# where src/kernel/apps/snake.c draws the board in the terminal of a 1280x800 screen, in pixels
 BOARD_COLUMNS, BOARD_ROWS = 36, 20
-BOARD_X, BOARD_Y = 224, 204
+BOARD_X, BOARD_Y = 486, 214
 TILE_HEIGHT = 18
-HEAD_COLOR = bytes((0xF0, 0xA9, 0x40))  # COLOR_ACCENT
-FOOD_COLOR = bytes((0xEF, 0x63, 0x51))  # COLOR_ERROR
+HEAD_COLOR = bytes((0xFF, 0x8A, 0x45))  # COLOR_ACCENT
+FOOD_COLOR = bytes((0xFF, 0x6B, 0x6B))  # COLOR_ERROR
 OPPOSITE = {"up": "down", "down": "up", "left": "right", "right": "left"}
 
 
@@ -235,19 +325,18 @@ def play_snake(qemu, duration):
 def capture_snake():
     with Qemu() as qemu:
         qemu.wait_for_prompt()
-        with Recorder(qemu, "snake", fps=12, width=640, colors=16, crop="640:440:192:154"):
+        with Recorder(qemu, "snake", fps=12, width=860, crop=TERMINAL_CROP):
             type_slowly(qemu, "snake\n")
             play_snake(qemu, 15)
-        take_screenshot(qemu, "snake")
 
 
 CAPTURES = {
-    "shell": capture_shell,
+    "desktop": capture_desktop,
     "screenshots": capture_screenshots,
     "text_mode": capture_text_mode,
     "gradient": capture_gradient,
     "snake": capture_snake,
-    "editor": capture_editor,
+    "basic": capture_basic,
 }
 
 
