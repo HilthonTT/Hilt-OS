@@ -15,6 +15,7 @@ typedef enum
   POPUP_NONE,   // a normal window
   POPUP_CENTER, // over the middle of the taskbar
   POPUP_CORNER, // over the clock
+  POPUP_FREE,   // where its frame is
 } PopupKind;
 
 // A window has a content panel and, optionally, a sidebar at its left
@@ -35,6 +36,7 @@ typedef struct Window
   void (*OnClick)(struct Window *window, int x, int y);
   void (*OnRightClick)(struct Window *window, int x, int y);
   void (*OnDrag)(struct Window *window, int x, int y); // after a click, until it is released
+  void (*OnMouseMove)(struct Window *window, int x, int y); // without any button
   void (*OnSidebarClick)(struct Window *window, int x, int y);
   void (*OnWheel)(struct Window *window, int amount);
   void (*OnKey)(struct Window *window, int key);

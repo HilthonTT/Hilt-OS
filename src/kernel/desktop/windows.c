@@ -1,6 +1,8 @@
 #include "apps/apps.h"
+#include "dialog.h"
 #include "icons.h"
 #include "manager.h"
+#include "menu.h"
 #include <core/arrays.h>
 #include <core/minmax.h>
 #include <process/process.h>
@@ -8,7 +10,7 @@
 
 // The windows: their order, position and frames
 
-#define KERNEL_WINDOW_COUNT 9
+#define KERNEL_WINDOW_COUNT 11
 #define MAX_WINDOWS (KERNEL_WINDOW_COUNT + PROCESS_MAX_COUNT)
 #define SHADOW_SIZE 28
 #define SCREEN_MARGIN 8
@@ -26,7 +28,8 @@
 // closed; those of the programs are added after them.
 static Window *g_Windows[MAX_WINDOWS] = {
     &g_LauncherWindow, &g_PowerWindow, &g_TodayWindow, &g_SettingsWindow, &g_MonitorWindow,
-    &g_PaintWindow, &g_PicturesWindow, &g_FilesWindow, &g_TerminalWindow};
+    &g_PaintWindow, &g_PicturesWindow, &g_FilesWindow, &g_TerminalWindow,
+    &g_MenuWindow, &g_DialogWindow};
 static int g_Count = KERNEL_WINDOW_COUNT;
 static int g_Workspace = 0;
 static Window *g_LastFocused = NULL; // to notice when it changes
@@ -202,7 +205,7 @@ static void PlaceWindow(Window *window)
 {
   Rect area = GetWorkArea();
   Rect *frame = &window->Frame;
-  if (window->Popup != POPUP_NONE)
+  if (window->Popup == POPUP_CENTER || window->Popup == POPUP_CORNER)
   {
     frame->X = (window->Popup == POPUP_CENTER) ? area.X + (area.Width - frame->Width) / 2 : area.X + area.Width;
     frame->Y = area.Y + area.Height;
@@ -716,9 +719,9 @@ static void ResizeWindow(int x, int y)
   SetFrame(g_Dragged, frame);
 }
 
-static void UpdateHoveredButton(int x, int y)
+static void UpdateHovered(int x, int y)
 {
-  const Window *hovered = NULL;
+  Window *hovered = NULL;
   int button = -1;
   for (int i = g_Count - 1; i >= 0 && hovered == NULL; i--)
   {
@@ -742,6 +745,11 @@ static void UpdateHoveredButton(int x, int y)
     g_HoveredWindow = hovered;
     g_HoveredButton = button;
   }
+  if (hovered != NULL && hovered->OnMouseMove != NULL)
+  {
+    Rect content = WINDOW_GetContent(hovered);
+    hovered->OnMouseMove(hovered, x - content.X, y - content.Y);
+  }
 }
 
 void WINDOWS_MoveMouse(int x, int y)
@@ -750,7 +758,7 @@ void WINDOWS_MoveMouse(int x, int y)
   switch (g_Drag)
   {
   case DRAG_NONE:
-    UpdateHoveredButton(x, y);
+    UpdateHovered(x, y);
     break;
   case DRAG_MOVE:
     MoveWindow(x, y);
