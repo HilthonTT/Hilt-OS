@@ -240,6 +240,11 @@ def capture_screenshots():
         # some windows, one over the other
         qemu.click_taskbar("files")
         time.sleep(0.3)
+        qemu.click(710, 360, "right")
+        qemu.move_mouse_by(50, 120)
+        take_screenshot(qemu, "files")
+        qemu.press("esc")
+        qemu.press("esc")  # nothing is selected
         mouse = Mouse(qemu)
         mouse.drag(500, 146, 330, 90)
         qemu.click_taskbar("calculator")

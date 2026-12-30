@@ -19,13 +19,15 @@ and continues from there. This is a learning project.
 | ![Tiled windows](docs/images/tiling.png) | ![Paint, with the light theme](docs/images/light.png) |
 | ![Tetris and Mines at the same time](docs/images/programs.png) | ![Kernel panic](docs/images/panic.png) |
 | ![Writing a BASIC program](docs/images/basic.gif) | ![Snake](docs/images/snake.gif) |
-| ![Graphics demo](docs/images/gradient.gif) | |
+| ![Graphics demo](docs/images/gradient.gif) | ![Files, and its menu](docs/images/files.png) |
 
 ## Features
 
 - **Desktop** in black, white and gray, with a taskbar, four workspaces, notifications and
   a calendar. Its applications are a terminal, a file manager, notes, a picture viewer,
   Paint, a system monitor, a calculator and the settings
+- **File manager** which creates, renames, copies, moves and deletes files and folders, with
+  a menu on the right button
 - **Start menu** which searches in applications, actions and files, calculates, and runs
   commands
 - **Windows** can be snapped to the sides of the screen, tiled, and resized, with the mouse
@@ -90,6 +92,9 @@ them, if the system that it runs on uses them too.
 | Alt+1 to 4 | Go to a workspace |
 | Alt+Shift+1 to 4 | Move the window to a workspace |
 | Print Screen | Save a screenshot in `/shots` |
+
+In Files, Enter opens what is selected and Backspace goes to the parent folder. F2 renames,
+Delete deletes, Ctrl+N creates a folder, and Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste.
 
 ### Limitations
 
@@ -254,7 +259,7 @@ creates the same files locally.
 │   │   ├── fs/             # files, on the disk or in memory
 │   │   ├── shell/          # status bar, command line and commands
 │   │   ├── process/        # programs, system calls and threads
-│   │   ├── desktop/        # graphics, windows, taskbar, themes, icons, images
+│   │   ├── desktop/        # graphics, windows, menus, taskbar, themes, icons, images
 │   │   │   └── apps/       # start menu, terminal, files, paint, monitor...
 │   │   ├── assets/         # fonts
 │   │   └── apps/           # text editor, snake and the graphics demo
