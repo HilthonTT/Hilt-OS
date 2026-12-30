@@ -6,6 +6,7 @@ from each other, so they run in parallel."""
 
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from pathlib import Path
 from qemu import BUILD_DIR, Qemu
 
 ROOT = Path(__file__).resolve().parent.parent
+VERSION = re.search(r'OS_VERSION "(.*)"', (ROOT / "src/kernel/version.h").read_text())[1]
 FAT_TOOL = BUILD_DIR / "tools" / "fat.out"
 
 
@@ -158,7 +160,7 @@ def check_shell(medium, drive, console, options=()):
     rootfs = ROOT / "rootfs"
 
     with Qemu(medium, options) as qemu:
-        check_contains(qemu.wait_for("hilt:"), "Found 8259 PIC.", "Hilt OS 1.1", f"started from the {drive}")
+        check_contains(qemu.wait_for("hilt:"), "Found 8259 PIC.", f"Hilt OS {VERSION}", f"started from the {drive}")
 
         for file in ("readme.txt", "docs/boot.txt", "mydir/test.txt"):
             check_equal(qemu.run("cat " + file), (rootfs / file).read_text())
