@@ -1,10 +1,10 @@
 #pragma once
 
-// Read-only FAT12 / FAT16 / FAT32 driver.
+// FAT12 / FAT16 / FAT32 driver.
 //
 // It is shared by the bootloader, the kernel and the host tool in tools/fat, so
-// it knows nothing about the underlying device: sectors are read through a
-// callback. It never allocates memory: volumes and files belong to the caller.
+// it knows nothing about the underlying device: sectors are read and written
+// through callbacks. It never allocates memory: volumes and files belong to the caller.
 //
 // Only 8.3 file names are supported; long file name entries are skipped.
 
@@ -15,6 +15,7 @@
 #define FAT_NAME_SIZE 13 // "FILENAME.EXT" + null terminator
 
 typedef bool (*FAT_ReadSectorsFn)(void *context, uint32_t lba, uint32_t count, void *dataOut);
+typedef bool (*FAT_WriteSectorsFn)(void *context, uint32_t lba, uint32_t count, const void *data);
 
 typedef struct
 {
@@ -50,16 +51,33 @@ typedef enum
   FAT_TYPE_32 = 32,
 } FAT_Type;
 
+typedef enum
+{
+  FAT_OK,
+  FAT_ERROR_NOT_FOUND,
+  FAT_ERROR_INVALID_NAME,
+  FAT_ERROR_EXISTS,
+  FAT_ERROR_IS_DIRECTORY,
+  FAT_ERROR_NOT_EMPTY,
+  FAT_ERROR_NO_SPACE,
+  FAT_ERROR_READ_ONLY,
+  FAT_ERROR_IO,
+} FAT_Status;
+
 typedef struct
 {
   FAT_ReadSectorsFn ReadSectors;
-  void *ReadContext;
+  FAT_WriteSectorsFn WriteSectors; // NULL if the volume is read-only
+  void *Context;
 
   FAT_Type Type;
   uint32_t SectorsPerCluster;
   uint32_t ClusterCount;
   uint32_t TotalSectors;
   uint32_t FatLba;
+  uint32_t FatCount;
+  uint32_t SectorsPerFat;
+  uint32_t InfoLba; // FAT32 only: hints about the free space
   uint32_t RootDirLba;     // FAT12/16: the root directory has a fixed location...
   uint32_t RootDirSectors; // ... and size
   uint32_t RootCluster;    // FAT32: the root directory is a normal cluster chain
@@ -85,7 +103,7 @@ typedef struct
   uint8_t Buffer[FAT_SECTOR_SIZE];
 } FAT_File;
 
-bool FAT_Mount(FAT_Volume *volume, FAT_ReadSectorsFn readSectors, void *readContext);
+bool FAT_Mount(FAT_Volume *volume, FAT_ReadSectorsFn readSectors, void *context);
 
 // Opens a file or directory. Path components are separated by '/' and names are
 // case insensitive; "" and "/" are the root directory.
@@ -100,3 +118,18 @@ bool FAT_ReadEntry(FAT_File *directory, FAT_DirectoryEntry *entryOut);
 
 // Converts the on-disk name ("KERNEL  BIN") to a readable one ("kernel.bin")
 void FAT_GetEntryName(const FAT_DirectoryEntry *entry, char nameOut[FAT_NAME_SIZE]);
+
+// ---- Writing (fat_write.c) ----
+//
+// Files are always written as a whole. Files which are open must not be modified.
+
+// Volumes are read-only until this is called. It uses the context of FAT_Mount.
+FAT_Status FAT_EnableWrites(FAT_Volume *volume, FAT_WriteSectorsFn writeSectors);
+
+// Creates a file, or replaces its contents. If it fails, the old ones are kept.
+FAT_Status FAT_WriteFile(FAT_Volume *volume, const char *path, const void *data, uint32_t size);
+
+FAT_Status FAT_CreateDirectory(FAT_Volume *volume, const char *path);
+
+// Deletes a file or an empty directory
+FAT_Status FAT_Remove(FAT_Volume *volume, const char *path);

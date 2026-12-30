@@ -1,0 +1,564 @@
+#include "fat.h"
+#include "fat_internal.h"
+#include <core/memory.h>
+#include <core/minmax.h>
+#include <core/string.h>
+
+#define END_OF_CHAIN 0x0FFFFFFF
+#define FREE_CLUSTER 0
+
+#define MAX_PATH 256
+#define DEFAULT_DATE 0x0021 // 1980-01-01; there is no clock here
+
+#define INFO_FREE_COUNT_OFFSET 488 // followed by the next free cluster
+#define INFO_HINTS_SIZE 8
+
+// Where a directory entry is on the disk
+typedef struct
+{
+  uint32_t Lba;
+  uint32_t Offset;
+} EntryLocation;
+
+typedef struct
+{
+  FAT_DirectoryEntry Entry;
+  EntryLocation Location;
+  uint32_t FirstPosition; // in the directory, including its long file name
+  uint32_t EndPosition;
+} FoundEntry;
+
+// ---- File allocation table ----
+
+static bool WriteTableByte(FAT_Volume *volume, uint32_t offset, uint8_t value)
+{
+  uint32_t oldValue;
+  if (!FAT_ReadTable(volume, offset, 1, &oldValue)) // loads the sector into the cache
+  {
+    return false;
+  }
+  if (oldValue == value)
+  {
+    return true;
+  }
+
+  volume->FatCache[offset % FAT_SECTOR_SIZE] = value;
+  for (uint32_t i = 0; i < volume->FatCount; i++)
+  {
+    uint32_t lba = volume->CachedFatLba + i * volume->SectorsPerFat;
+    if (!volume->WriteSectors(volume->Context, lba, 1, volume->FatCache))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool SetNextCluster(FAT_Volume *volume, uint32_t cluster, uint32_t next)
+{
+  uint32_t offset = 0, size = 0, mask = 0;
+
+  switch (volume->Type)
+  {
+  case FAT_TYPE_12:
+    offset = cluster * 3 / 2;
+    size = 2;
+    mask = (cluster % 2 == 0) ? 0x0FFF : 0xFFF0;
+    next = (cluster % 2 == 0) ? next : next << 4;
+    break;
+
+  case FAT_TYPE_16:
+    offset = cluster * 2;
+    size = 2;
+    mask = 0xFFFF;
+    break;
+
+  case FAT_TYPE_32:
+    offset = cluster * 4;
+    size = 4;
+    mask = 0x0FFFFFFF;
+    break;
+  }
+
+  // the bits outside of the mask belong to another cluster, or are reserved
+  uint32_t value;
+  if (!FAT_ReadTable(volume, offset, size, &value))
+  {
+    return false;
+  }
+  value = (value & ~mask) | (next & mask);
+
+  for (uint32_t i = 0; i < size; i++)
+  {
+    if (!WriteTableByte(volume, offset + i, (uint8_t)(value >> (8 * i))))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool FreeChain(FAT_Volume *volume, uint32_t cluster)
+{
+  while (FAT_IsDataCluster(volume, cluster))
+  {
+    uint32_t next;
+    if (!FAT_NextCluster(volume, cluster, &next) || !SetNextCluster(volume, cluster, FREE_CLUSTER))
+    {
+      return false;
+    }
+    cluster = next;
+  }
+  return true;
+}
+
+// Allocates a chain with a number of clusters; 0 clusters are represented by cluster 0
+static FAT_Status AllocateChain(FAT_Volume *volume, uint32_t count, uint32_t *firstOut)
+{
+  uint32_t last = 0;
+  *firstOut = 0;
+
+  for (uint32_t cluster = FIRST_DATA_CLUSTER; count > 0; cluster++)
+  {
+    uint32_t next;
+    FAT_Status status = FAT_OK;
+
+    if (!FAT_IsDataCluster(volume, cluster))
+    {
+      status = FAT_ERROR_NO_SPACE;
+    }
+    else if (!FAT_NextCluster(volume, cluster, &next))
+    {
+      status = FAT_ERROR_IO;
+    }
+    else if (next != FREE_CLUSTER)
+    {
+      continue;
+    }
+    else if (!SetNextCluster(volume, cluster, END_OF_CHAIN) ||
+             (last != 0 && !SetNextCluster(volume, last, cluster)))
+    {
+      status = FAT_ERROR_IO;
+    }
+
+    if (status != FAT_OK)
+    {
+      FreeChain(volume, *firstOut);
+      return status;
+    }
+
+    if (last == 0)
+    {
+      *firstOut = cluster;
+    }
+    last = cluster;
+    count--;
+  }
+
+  return FAT_OK;
+}
+
+// ---- Data ----
+
+static uint32_t ClusterToLba(const FAT_Volume *volume, uint32_t cluster)
+{
+  return volume->DataLba + (cluster - FIRST_DATA_CLUSTER) * volume->SectorsPerCluster;
+}
+
+// Writes data to a chain which is long enough; the last cluster is filled with zeros
+static bool WriteChain(FAT_Volume *volume, uint32_t cluster, const uint8_t *data, uint32_t size)
+{
+  while (FAT_IsDataCluster(volume, cluster))
+  {
+    for (uint32_t i = 0; i < volume->SectorsPerCluster; i++)
+    {
+      uint8_t sector[FAT_SECTOR_SIZE] = {0};
+      uint32_t take = min(size, FAT_SECTOR_SIZE);
+      if (take > 0) // data can be NULL
+      {
+        memcpy(sector, data, take);
+        data += take;
+        size -= take;
+      }
+
+      if (!volume->WriteSectors(volume->Context, ClusterToLba(volume, cluster) + i, 1, sector))
+      {
+        return false;
+      }
+    }
+
+    if (!FAT_NextCluster(volume, cluster, &cluster))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+// ---- Directories ----
+
+// Reads any entry, including the unused ones and the end marker
+static bool ReadRawEntry(FAT_File *directory, FAT_DirectoryEntry *entryOut, EntryLocation *locationOut)
+{
+  uint32_t offset = directory->Position % FAT_SECTOR_SIZE;
+
+  if (FAT_Read(directory, sizeof(*entryOut), entryOut) != sizeof(*entryOut))
+  {
+    return false;
+  }
+
+  *locationOut = (EntryLocation){directory->BufferedLba, offset};
+  return true;
+}
+
+static bool WriteEntry(FAT_Volume *volume, EntryLocation location, const FAT_DirectoryEntry *entry)
+{
+  uint8_t sector[FAT_SECTOR_SIZE];
+
+  if (!volume->ReadSectors(volume->Context, location.Lba, 1, sector))
+  {
+    return false;
+  }
+  memcpy(sector + location.Offset, entry, sizeof(*entry));
+  return volume->WriteSectors(volume->Context, location.Lba, 1, sector);
+}
+
+static void SetEntryCluster(FAT_DirectoryEntry *entry, uint32_t cluster)
+{
+  entry->FirstClusterLow = cluster & 0xFFFF;
+  entry->FirstClusterHigh = cluster >> 16;
+}
+
+static bool FindEntry(FAT_File *directory, const uint8_t *shortName, FoundEntry *foundOut)
+{
+  uint32_t firstPosition = directory->Position;
+
+  while (ReadRawEntry(directory, &foundOut->Entry, &foundOut->Location) &&
+         foundOut->Entry.Name[0] != ENTRY_END)
+  {
+    if (FAT_IsUsedEntry(&foundOut->Entry) &&
+        memcmp(foundOut->Entry.Name, shortName, SHORT_NAME_SIZE) == 0)
+    {
+      foundOut->FirstPosition = firstPosition;
+      foundOut->EndPosition = directory->Position;
+      return true;
+    }
+
+    // the parts of a long file name are right before the entry they belong to
+    if (foundOut->Entry.Name[0] == ENTRY_DELETED || foundOut->Entry.Attributes != FAT_ATTRIBUTE_LFN)
+    {
+      firstPosition = directory->Position;
+    }
+  }
+
+  return false;
+}
+
+// Finds an unused entry; makes the directory bigger if there isn't any
+static FAT_Status FindFreeEntry(FAT_Volume *volume, uint32_t directoryCluster, EntryLocation *locationOut)
+{
+  FAT_File directory;
+  FAT_DirectoryEntry entry;
+  FAT_OpenCluster(volume, directoryCluster, true, 0, &directory);
+
+  while (ReadRawEntry(&directory, &entry, locationOut))
+  {
+    if (entry.Name[0] == ENTRY_END || entry.Name[0] == ENTRY_DELETED)
+    {
+      return FAT_OK;
+    }
+  }
+
+  uint32_t last = directory.CurrentCluster;
+  if (last == 0)
+  {
+    return FAT_ERROR_NO_SPACE; // the FAT12/16 root directory has a fixed size
+  }
+
+  uint32_t cluster;
+  FAT_Status status = AllocateChain(volume, 1, &cluster);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+  if (!WriteChain(volume, cluster, NULL, 0) || !SetNextCluster(volume, last, cluster))
+  {
+    FreeChain(volume, cluster);
+    return FAT_ERROR_IO;
+  }
+
+  *locationOut = (EntryLocation){ClusterToLba(volume, cluster), 0};
+  return FAT_OK;
+}
+
+static FAT_Status AddEntry(FAT_Volume *volume, uint32_t directoryCluster, const uint8_t *shortName,
+                           uint8_t attributes, uint32_t cluster, uint32_t size)
+{
+  EntryLocation location;
+  FAT_Status status = FindFreeEntry(volume, directoryCluster, &location);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+
+  FAT_DirectoryEntry entry = {
+      .Attributes = attributes,
+      .CreatedDate = DEFAULT_DATE,
+      .AccessedDate = DEFAULT_DATE,
+      .ModifiedDate = DEFAULT_DATE,
+      .Size = size,
+  };
+  memcpy(entry.Name, shortName, SHORT_NAME_SIZE);
+  SetEntryCluster(&entry, cluster);
+
+  return WriteEntry(volume, location, &entry) ? FAT_OK : FAT_ERROR_IO;
+}
+
+static bool IsValidNewName(const char *name)
+{
+  for (const char *c = name; *c; c++)
+  {
+    if (*c <= ' ' || *c > '~' || strchr("\"*+,:;<=>?[\\]|", *c) != NULL)
+    {
+      return false;
+    }
+  }
+  return name[0] != '\0' && name[0] != '.';
+}
+
+// Opens the directory which contains a path, and converts the last part of the path
+static FAT_Status OpenParent(FAT_Volume *volume, const char *path,
+                             FAT_File *directoryOut, uint8_t shortNameOut[SHORT_NAME_SIZE])
+{
+  char parent[MAX_PATH];
+  const char *name = path;
+
+  if (volume->WriteSectors == NULL)
+  {
+    return FAT_ERROR_READ_ONLY;
+  }
+
+  for (const char *c = path; *c; c++)
+  {
+    if (*c == '/')
+    {
+      name = c + 1;
+    }
+  }
+
+  size_t parentLength = name - path;
+  if (parentLength >= sizeof(parent) ||
+      !IsValidNewName(name) || !FAT_ToShortName(name, strlen(name), shortNameOut))
+  {
+    return FAT_ERROR_INVALID_NAME;
+  }
+
+  memcpy(parent, path, parentLength);
+  parent[parentLength] = '\0';
+
+  if (!FAT_Open(volume, parent, directoryOut) || !directoryOut->IsDirectory)
+  {
+    return FAT_ERROR_NOT_FOUND;
+  }
+  return FAT_OK;
+}
+
+static bool IsEmptyDirectory(FAT_Volume *volume, uint32_t cluster)
+{
+  FAT_File directory;
+  FAT_DirectoryEntry entry;
+  FAT_OpenCluster(volume, cluster, true, 0, &directory);
+
+  while (FAT_ReadEntry(&directory, &entry))
+  {
+    if (entry.Name[0] != '.') // "." and ".."
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+// ---- Public functions ----
+
+FAT_Status FAT_EnableWrites(FAT_Volume *volume, FAT_WriteSectorsFn writeSectors)
+{
+  if (volume->Type == FAT_TYPE_32 && volume->InfoLba != 0)
+  {
+    // we don't keep the free space hints up to date, so mark them as unknown
+    uint8_t sector[FAT_SECTOR_SIZE];
+    if (!volume->ReadSectors(volume->Context, volume->InfoLba, 1, sector))
+    {
+      return FAT_ERROR_IO;
+    }
+    memset(sector + INFO_FREE_COUNT_OFFSET, 0xFF, INFO_HINTS_SIZE);
+    if (!writeSectors(volume->Context, volume->InfoLba, 1, sector))
+    {
+      return FAT_ERROR_IO;
+    }
+  }
+
+  volume->WriteSectors = writeSectors;
+  return FAT_OK;
+}
+
+FAT_Status FAT_WriteFile(FAT_Volume *volume, const char *path, const void *data, uint32_t size)
+{
+  FAT_File directory;
+  FoundEntry found;
+  uint8_t shortName[SHORT_NAME_SIZE];
+
+  FAT_Status status = OpenParent(volume, path, &directory, shortName);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+
+  uint32_t directoryCluster = directory.CurrentCluster;
+  bool exists = FindEntry(&directory, shortName, &found);
+  if (exists && (found.Entry.Attributes & FAT_ATTRIBUTE_DIRECTORY))
+  {
+    return FAT_ERROR_IS_DIRECTORY;
+  }
+
+  // write the new contents before touching the old ones
+  uint32_t clusterSize = volume->SectorsPerCluster * FAT_SECTOR_SIZE;
+  uint32_t cluster;
+  status = AllocateChain(volume, size / clusterSize + (size % clusterSize != 0), &cluster);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+
+  if (!WriteChain(volume, cluster, (const uint8_t *)data, size))
+  {
+    status = FAT_ERROR_IO;
+  }
+  else if (exists)
+  {
+    uint32_t oldCluster = FAT_GetEntryCluster(volume, &found.Entry);
+    SetEntryCluster(&found.Entry, cluster);
+    found.Entry.Size = size;
+
+    if (WriteEntry(volume, found.Location, &found.Entry))
+    {
+      return FreeChain(volume, oldCluster) ? FAT_OK : FAT_ERROR_IO;
+    }
+    status = FAT_ERROR_IO;
+  }
+  else
+  {
+    status = AddEntry(volume, directoryCluster, shortName, FAT_ATTRIBUTE_ARCHIVE, cluster, size);
+  }
+
+  if (status != FAT_OK)
+  {
+    FreeChain(volume, cluster);
+  }
+  return status;
+}
+
+FAT_Status FAT_CreateDirectory(FAT_Volume *volume, const char *path)
+{
+  FAT_File directory;
+  FoundEntry found;
+  uint8_t shortName[SHORT_NAME_SIZE];
+
+  FAT_Status status = OpenParent(volume, path, &directory, shortName);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+
+  uint32_t parentCluster = directory.CurrentCluster;
+  if (FindEntry(&directory, shortName, &found))
+  {
+    return FAT_ERROR_EXISTS;
+  }
+
+  uint32_t cluster;
+  status = AllocateChain(volume, 1, &cluster);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+
+  // every directory contains itself and its parent
+  FAT_DirectoryEntry entries[2];
+  memset(entries, 0, sizeof(entries));
+  for (int i = 0; i < 2; i++)
+  {
+    memset(entries[i].Name, ' ', SHORT_NAME_SIZE);
+    memset(entries[i].Name, '.', i + 1);
+    entries[i].Attributes = FAT_ATTRIBUTE_DIRECTORY;
+    entries[i].CreatedDate = DEFAULT_DATE;
+    entries[i].AccessedDate = DEFAULT_DATE;
+    entries[i].ModifiedDate = DEFAULT_DATE;
+  }
+  SetEntryCluster(&entries[0], cluster);
+  SetEntryCluster(&entries[1], (parentCluster == volume->RootCluster) ? 0 : parentCluster);
+
+  if (WriteChain(volume, cluster, (const uint8_t *)entries, sizeof(entries)))
+  {
+    status = AddEntry(volume, parentCluster, shortName, FAT_ATTRIBUTE_DIRECTORY, cluster, 0);
+  }
+  else
+  {
+    status = FAT_ERROR_IO;
+  }
+
+  if (status != FAT_OK)
+  {
+    FreeChain(volume, cluster);
+  }
+  return status;
+}
+
+FAT_Status FAT_Remove(FAT_Volume *volume, const char *path)
+{
+  FAT_File directory;
+  FoundEntry found;
+  uint8_t shortName[SHORT_NAME_SIZE];
+
+  FAT_Status status = OpenParent(volume, path, &directory, shortName);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+
+  uint32_t directoryCluster = directory.CurrentCluster;
+  if (!FindEntry(&directory, shortName, &found))
+  {
+    return FAT_ERROR_NOT_FOUND;
+  }
+
+  uint32_t cluster = FAT_GetEntryCluster(volume, &found.Entry);
+  if ((found.Entry.Attributes & FAT_ATTRIBUTE_DIRECTORY) && !IsEmptyDirectory(volume, cluster))
+  {
+    return FAT_ERROR_NOT_EMPTY;
+  }
+
+  // delete the entry and the ones with its long file name
+  FAT_OpenCluster(volume, directoryCluster, true, 0, &directory);
+  while (directory.Position < found.EndPosition)
+  {
+    FAT_DirectoryEntry entry;
+    EntryLocation location;
+    bool isPart = directory.Position >= found.FirstPosition;
+
+    if (!ReadRawEntry(&directory, &entry, &location))
+    {
+      return FAT_ERROR_IO;
+    }
+    if (isPart)
+    {
+      entry.Name[0] = ENTRY_DELETED;
+      if (!WriteEntry(volume, location, &entry))
+      {
+        return FAT_ERROR_IO;
+      }
+    }
+  }
+
+  return FreeChain(volume, cluster) ? FAT_OK : FAT_ERROR_IO;
+}

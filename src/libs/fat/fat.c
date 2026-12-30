@@ -1,18 +1,10 @@
 #include "fat.h"
+#include "fat_internal.h"
 #include <core/ctype.h>
 #include <core/memory.h>
 #include <core/minmax.h>
 #include <core/string.h>
 #include <stddef.h>
-
-#define NO_SECTOR 0xFFFFFFFF
-#define FIRST_DATA_CLUSTER 2
-#define SHORT_NAME_BASE 8
-#define SHORT_NAME_EXTENSION 3
-#define SHORT_NAME_SIZE (SHORT_NAME_BASE + SHORT_NAME_EXTENSION)
-
-#define ENTRY_END 0x00     // no more entries in this directory
-#define ENTRY_DELETED 0xE5 // unused entry
 
 typedef struct
 {
@@ -36,17 +28,18 @@ typedef struct
   uint16_t Flags;
   uint16_t Version;
   uint32_t RootDirectoryCluster;
+  uint16_t InfoSector;
 } __attribute__((packed)) FAT_BootSector;
 
-bool FAT_Mount(FAT_Volume *volume, FAT_ReadSectorsFn readSectors, void *readContext)
+bool FAT_Mount(FAT_Volume *volume, FAT_ReadSectorsFn readSectors, void *context)
 {
   memset(volume, 0, sizeof(*volume));
   volume->ReadSectors = readSectors;
-  volume->ReadContext = readContext;
+  volume->Context = context;
   volume->CachedFatLba = NO_SECTOR;
 
   // borrow the FAT cache to read the boot sector
-  if (!readSectors(readContext, 0, 1, volume->FatCache))
+  if (!readSectors(context, 0, 1, volume->FatCache))
   {
     return false;
   }
@@ -67,6 +60,8 @@ bool FAT_Mount(FAT_Volume *volume, FAT_ReadSectorsFn readSectors, void *readCont
   volume->SectorsPerCluster = bootSector.SectorsPerCluster;
   volume->TotalSectors = bootSector.TotalSectors ? bootSector.TotalSectors : bootSector.LargeSectorCount;
   volume->FatLba = bootSector.ReservedSectors;
+  volume->FatCount = bootSector.FatCount;
+  volume->SectorsPerFat = sectorsPerFat;
   volume->RootDirLba = volume->FatLba + sectorsPerFat * bootSector.FatCount;
   volume->RootDirSectors = (bootSector.DirEntryCount * sizeof(FAT_DirectoryEntry) + FAT_SECTOR_SIZE - 1) / FAT_SECTOR_SIZE;
   volume->DataLba = volume->RootDirLba + volume->RootDirSectors;
@@ -90,14 +85,14 @@ bool FAT_Mount(FAT_Volume *volume, FAT_ReadSectorsFn readSectors, void *readCont
   {
     volume->Type = FAT_TYPE_32;
     volume->RootCluster = bootSector.RootDirectoryCluster;
+    volume->InfoLba = bootSector.InfoSector;
   }
 
   return true;
 }
 
-// Reads a little endian value from the file allocation table. FAT12 entries can
-// straddle two sectors, which is why this goes byte by byte.
-static bool FAT_ReadTable(FAT_Volume *volume, uint32_t offset, uint32_t size, uint32_t *valueOut)
+// FAT12 entries can straddle two sectors, which is why this goes byte by byte
+bool FAT_ReadTable(FAT_Volume *volume, uint32_t offset, uint32_t size, uint32_t *valueOut)
 {
   uint32_t value = 0;
 
@@ -107,7 +102,7 @@ static bool FAT_ReadTable(FAT_Volume *volume, uint32_t offset, uint32_t size, ui
     if (lba != volume->CachedFatLba)
     {
       volume->CachedFatLba = NO_SECTOR; // the cache is garbage if the read fails
-      if (!volume->ReadSectors(volume->ReadContext, lba, 1, volume->FatCache))
+      if (!volume->ReadSectors(volume->Context, lba, 1, volume->FatCache))
       {
         return false;
       }
@@ -121,13 +116,13 @@ static bool FAT_ReadTable(FAT_Volume *volume, uint32_t offset, uint32_t size, ui
   return true;
 }
 
-static bool FAT_IsDataCluster(const FAT_Volume *volume, uint32_t cluster)
+bool FAT_IsDataCluster(const FAT_Volume *volume, uint32_t cluster)
 {
   // everything else is an end of chain, bad or free cluster marker
   return cluster >= FIRST_DATA_CLUSTER && cluster - FIRST_DATA_CLUSTER < volume->ClusterCount;
 }
 
-static bool FAT_NextCluster(FAT_Volume *volume, uint32_t cluster, uint32_t *nextOut)
+bool FAT_NextCluster(FAT_Volume *volume, uint32_t cluster, uint32_t *nextOut)
 {
   uint32_t value;
 
@@ -198,7 +193,7 @@ static bool FAT_LocateSector(FAT_File *file, uint32_t *lbaOut)
   return true;
 }
 
-static void FAT_OpenCluster(FAT_Volume *volume, uint32_t cluster, bool isDirectory, uint32_t size, FAT_File *fileOut)
+void FAT_OpenCluster(FAT_Volume *volume, uint32_t cluster, bool isDirectory, uint32_t size, FAT_File *fileOut)
 {
   // ".." entries use cluster 0 to refer to the root directory
   if (isDirectory && cluster == 0)
@@ -247,7 +242,7 @@ uint32_t FAT_Read(FAT_File *file, uint32_t byteCount, void *dataOut)
         count = 1; // the FAT12/16 root directory isn't made of clusters
       }
 
-      if (!volume->ReadSectors(volume->ReadContext, lba, count, u8DataOut))
+      if (!volume->ReadSectors(volume->Context, lba, count, u8DataOut))
       {
         break;
       }
@@ -258,7 +253,7 @@ uint32_t FAT_Read(FAT_File *file, uint32_t byteCount, void *dataOut)
       if (lba != file->BufferedLba)
       {
         file->BufferedLba = NO_SECTOR;
-        if (!volume->ReadSectors(volume->ReadContext, lba, 1, file->Buffer))
+        if (!volume->ReadSectors(volume->Context, lba, 1, file->Buffer))
         {
           break;
         }
@@ -273,6 +268,24 @@ uint32_t FAT_Read(FAT_File *file, uint32_t byteCount, void *dataOut)
   }
 
   return u8DataOut - (uint8_t *)dataOut;
+}
+
+bool FAT_IsUsedEntry(const FAT_DirectoryEntry *entry)
+{
+  // long file name entries have the volume ID bit set
+  return entry->Name[0] != ENTRY_END &&
+         entry->Name[0] != ENTRY_DELETED &&
+         !(entry->Attributes & FAT_ATTRIBUTE_VOLUME_ID);
+}
+
+uint32_t FAT_GetEntryCluster(const FAT_Volume *volume, const FAT_DirectoryEntry *entry)
+{
+  uint32_t cluster = entry->FirstClusterLow;
+  if (volume->Type == FAT_TYPE_32)
+  {
+    cluster |= (uint32_t)entry->FirstClusterHigh << 16;
+  }
+  return cluster;
 }
 
 bool FAT_ReadEntry(FAT_File *directory, FAT_DirectoryEntry *entryOut)
@@ -290,8 +303,7 @@ bool FAT_ReadEntry(FAT_File *directory, FAT_DirectoryEntry *entryOut)
       return false;
     }
 
-    // this also skips long file name entries, which have the volume ID bit set
-    if (entryOut->Name[0] != ENTRY_DELETED && !(entryOut->Attributes & FAT_ATTRIBUTE_VOLUME_ID))
+    if (FAT_IsUsedEntry(entryOut))
     {
       return true;
     }
@@ -320,8 +332,7 @@ void FAT_GetEntryName(const FAT_DirectoryEntry *entry, char nameOut[FAT_NAME_SIZ
   nameOut[length] = '\0';
 }
 
-// Converts "kernel.bin" to "KERNEL  BIN"; false if it isn't a valid 8.3 name
-static bool FAT_ToShortName(const char *name, size_t length, uint8_t shortNameOut[SHORT_NAME_SIZE])
+bool FAT_ToShortName(const char *name, size_t length, uint8_t shortNameOut[SHORT_NAME_SIZE])
 {
   memset(shortNameOut, ' ', SHORT_NAME_SIZE);
 
@@ -394,12 +405,7 @@ bool FAT_Open(FAT_Volume *volume, const char *path, FAT_File *fileOut)
         return false;
       }
 
-      uint32_t cluster = entry.FirstClusterLow;
-      if (volume->Type == FAT_TYPE_32)
-      {
-        cluster |= (uint32_t)entry.FirstClusterHigh << 16;
-      }
-      FAT_OpenCluster(volume, cluster, (entry.Attributes & FAT_ATTRIBUTE_DIRECTORY) != 0, entry.Size, fileOut);
+      FAT_OpenCluster(volume, FAT_GetEntryCluster(volume, &entry), (entry.Attributes & FAT_ATTRIBUTE_DIRECTORY) != 0, entry.Size, fileOut);
     }
 
     path += length;

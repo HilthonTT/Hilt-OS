@@ -1,5 +1,5 @@
 LIBS_DIR = ../../src/libs
-SOURCES = main.c $(LIBS_DIR)/fat/fat.c
+SOURCES = main.c $(LIBS_DIR)/fat/fat.c $(LIBS_DIR)/fat/fat_write.c
 HEADERS = $(wildcard $(LIBS_DIR)/fat/*.h $(LIBS_DIR)/core/*.h)
 
 .PHONY: all clean
