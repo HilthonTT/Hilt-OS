@@ -1,25 +1,15 @@
-BUILD_DIR?=build
-CC?=gcc
-CFLAGS?=-ggdb
+LIBS_DIR = ../../src/libs
+SOURCES = main.c $(LIBS_DIR)/fat/fat.c
+HEADERS = $(wildcard $(LIBS_DIR)/fat/*.h $(LIBS_DIR)/core/*.h)
 
-SOURCES_C=$(wildcard *.c)
-OBJECTS_C=$(patsubst %.c, $(BUILD_DIR)/tools/fat/%.o, $(SOURCES_C))
+.PHONY: all clean
 
-.PHONY: all fat clean always
+all: $(BUILD_DIR)/tools/fat.out
 
-all: fat
-
-fat: $(BUILD_DIR)/tools/fat.out
-
-$(BUILD_DIR)/tools/fat.out: $(OBJECTS_ASM) $(OBJECTS_C)
-	@$(CC) $(CFLAGS) -o $@ $(OBJECTS_C)
-
-$(BUILD_DIR)/tools/fat/%.o: %.c always
-	@$(CC) $(CFLAGS) -c -o $@ $<
-
-always:
-	@mkdir -p $(BUILD_DIR)/tools/fat
+$(BUILD_DIR)/tools/fat.out: $(SOURCES) $(HEADERS)
+	@mkdir -p $(@D)
+	@$(CC) $(CFLAGS) -I$(LIBS_DIR) -o $@ $(SOURCES)
+	@echo "--> Created:  tools/fat.out"
 
 clean:
 	@rm -f $(BUILD_DIR)/tools/fat.out
-	@rm -rf $(BUILD_DIR)/tools/fat

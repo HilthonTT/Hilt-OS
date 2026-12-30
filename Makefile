@@ -53,7 +53,7 @@ $(BUILD_DIR)/kernel.bin: always
 # Tools
 #
 tools_fat: $(BUILD_DIR)/tools/fat
-$(BUILD_DIR)/tools/fat: always tools/fat/fat.c
+$(BUILD_DIR)/tools/fat: always
 	@mkdir -p $(BUILD_DIR)/tools
 	@$(MAKE) -C tools/fat BUILD_DIR=$(abspath $(BUILD_DIR))
 
