@@ -28,6 +28,7 @@ bool FS_Open(const char *path, FAT_File *fileOut);
 FAT_Status FS_WriteFile(const char *path, const void *data, uint32_t size);
 FAT_Status FS_CreateDirectory(const char *path);
 FAT_Status FS_Remove(const char *path);
+FAT_Status FS_Rename(const char *path, const char *newPath); // also to another directory
 const char *FS_GetErrorMessage(FAT_Status status);
 
 // Increases every time that something changes

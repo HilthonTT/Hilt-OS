@@ -348,43 +348,50 @@ static const char *GetFileName(const char *path)
   return name;
 }
 
-// The destination of cp and mv can be a directory, which keeps the name of the file
-static bool Copy(const char *source, const char *destination, char sourceOut[FS_MAX_PATH])
+// Gives the absolute paths for cp and mv. The destination can be a directory, which keeps
+// the name of the file.
+static bool ResolveBoth(char **argv, char source[FS_MAX_PATH], char destination[FS_MAX_PATH])
 {
-  char destinationPath[FS_MAX_PATH];
   FAT_File file;
-
-  if (!FILES_Resolve(source, sourceOut) || !FILES_Resolve(destination, destinationPath) ||
-      !FILES_OpenRegular(source, &file))
+  if (!FILES_Open(argv[1], &file) || !FILES_Resolve(argv[1], source) || !FILES_Resolve(argv[2], destination))
   {
     return false;
   }
 
-  FAT_File directory;
-  if (FS_Open(destinationPath, &directory) && directory.IsDirectory)
+  if (FS_Open(destination, &file) && file.IsDirectory && strcmp(source, destination) != 0)
   {
-    char directoryPath[FS_MAX_PATH];
-    strcpy(directoryPath, destinationPath);
-    if (!FS_ResolvePath(directoryPath, GetFileName(sourceOut), destinationPath))
+    char directory[FS_MAX_PATH];
+    strcpy(directory, destination);
+    if (!FS_ResolvePath(directory, GetFileName(source), destination))
     {
-      eprintf("%s: the path is too long\n", destination);
+      eprintf("%s: the path is too long\n", argv[2]);
       return false;
     }
   }
 
-  // very important for mv, which would delete it
-  if (strcmp(sourceOut, destinationPath) == 0)
+  // very important for mv, which could delete it
+  if (strcmp(source, destination) == 0)
   {
-    eprintf("%s: is the same file\n", source);
+    eprintf("%s: is the same file\n", argv[1]);
+    return false;
+  }
+  return true;
+}
+
+static bool Copy(char **argv, const char *source, const char *destination)
+{
+  FAT_File file;
+  if (!FILES_OpenRegular(source, &file))
+  {
     return false;
   }
 
-  char *data = ReadWholeFile(source, &file, 0);
+  char *data = ReadWholeFile(argv[1], &file, 0);
   if (data == NULL)
   {
     return false;
   }
-  bool result = CheckStatus(destination, FS_WriteFile(destinationPath, data, file.Size));
+  bool result = CheckStatus(argv[2], FS_WriteFile(destination, data, file.Size));
   kfree(data);
   return result;
 }
@@ -392,15 +399,45 @@ static bool Copy(const char *source, const char *destination, char sourceOut[FS_
 void FILES_cp(int argc, char **argv)
 {
   (void)argc;
-  char source[FS_MAX_PATH];
-  Copy(argv[1], argv[2], source);
+  char source[FS_MAX_PATH], destination[FS_MAX_PATH];
+  if (ResolveBoth(argv, source, destination))
+  {
+    Copy(argv, source, destination);
+  }
+}
+
+// Is the current directory this one, or inside of it?
+static bool ContainsCurrentDirectory(const char *path)
+{
+  size_t length = strlen(path);
+  return strlen(g_CurrentDirectory) >= length && memcmp(g_CurrentDirectory, path, length) == 0 &&
+         (g_CurrentDirectory[length] == '\0' || g_CurrentDirectory[length] == '/');
 }
 
 void FILES_mv(int argc, char **argv)
 {
   (void)argc;
-  char source[FS_MAX_PATH];
-  if (Copy(argv[1], argv[2], source))
+  char source[FS_MAX_PATH], destination[FS_MAX_PATH];
+  FAT_File file;
+
+  if (!ResolveBoth(argv, source, destination))
+  {
+    return;
+  }
+  if (ContainsCurrentDirectory(source))
+  {
+    eprintf("%s: the current directory is in it\n", argv[1]);
+    return;
+  }
+
+  // a file replaces another one, and then its contents have to be written
+  bool isReplaced = FS_Open(destination, &file) && !file.IsDirectory &&
+                    FS_Open(source, &file) && !file.IsDirectory;
+  if (!isReplaced)
+  {
+    CheckStatus(argv[1], FS_Rename(source, destination));
+  }
+  else if (Copy(argv, source, destination))
   {
     CheckStatus(argv[1], FS_Remove(source));
   }

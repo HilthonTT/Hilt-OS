@@ -281,7 +281,7 @@ static const Command g_Commands[] = {
     {"touch", "<file>...", "Create empty files", 1, FILES_touch},
     {"mkdir", "<directory>...", "Create directories", 1, FILES_mkdir},
     {"cp", "<from> <to>", "Copy a file", 2, FILES_cp},
-    {"mv", "<from> <to>", "Move or rename a file", 2, FILES_mv},
+    {"mv", "<from> <to>", "Move or rename a file or directory", 2, FILES_mv},
     {"rm", "<path>...", "Delete files and empty directories", 1, FILES_rm},
 
     {NULL, NULL, "Tools", 0, NULL},

@@ -62,6 +62,7 @@ typedef enum
   FAT_ERROR_NO_SPACE,
   FAT_ERROR_READ_ONLY,
   FAT_ERROR_IO,
+  FAT_ERROR_INSIDE_ITSELF,
 } FAT_Status;
 
 typedef struct
@@ -133,3 +134,7 @@ FAT_Status FAT_CreateDirectory(FAT_Volume *volume, const char *path);
 
 // Deletes a file or an empty directory
 FAT_Status FAT_Remove(FAT_Volume *volume, const char *path);
+
+// Gives a file or a directory another name, and moves it if the new path is in a different
+// directory. Its contents aren't copied. Fails if there is already something there.
+FAT_Status FAT_Rename(FAT_Volume *volume, const char *path, const char *newPath);

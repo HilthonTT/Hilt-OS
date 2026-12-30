@@ -122,6 +122,11 @@ FAT_Status FS_Remove(const char *path)
   return Finish(FAT_Remove(&g_Volume, path));
 }
 
+FAT_Status FS_Rename(const char *path, const char *newPath)
+{
+  return Finish(FAT_Rename(&g_Volume, path, newPath));
+}
+
 const char *FS_GetErrorMessage(FAT_Status status)
 {
   switch (status)
@@ -144,6 +149,8 @@ const char *FS_GetErrorMessage(FAT_Status status)
     return "the file system is read-only";
   case FAT_ERROR_IO:
     return "input/output error";
+  case FAT_ERROR_INSIDE_ITSELF:
+    return "a directory can't be inside itself";
   }
   return "unknown error";
 }

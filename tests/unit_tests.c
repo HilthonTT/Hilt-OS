@@ -332,7 +332,31 @@ static void TestFatWrites(const char *imagePath)
   CHECK(FAT_WriteFile(&volume, "/a*b", "x", 1) == FAT_ERROR_INVALID_NAME);
 
   // a file with a long name, which was created by mtools
-  CHECK(FAT_Remove(&volume, "/LONGFI~1.TEX") == FAT_OK);
+  CHECK(FAT_Rename(&volume, "/LONGFI~1.TEX", "/short.txt") == FAT_OK);
+  CHECK(!FAT_Open(&volume, "/LONGFI~1.TEX", &file));
+  CHECK(FAT_Remove(&volume, "/short.txt") == FAT_OK);
+
+  // renaming and moving
+  CHECK(FAT_WriteFile(&volume, "/one", "one", 3) == FAT_OK);
+  CHECK(FAT_WriteFile(&volume, "/dir/two", "two", 3) == FAT_OK);
+  CHECK(FAT_Rename(&volume, "/one", "/dir/two") == FAT_ERROR_EXISTS);
+  CHECK(FAT_Rename(&volume, "/one", "/dir") == FAT_ERROR_EXISTS);
+  CHECK(FAT_Rename(&volume, "/one", "/ONE") == FAT_OK);
+  CHECK(FAT_Rename(&volume, "/one", "/nothing/one") == FAT_ERROR_NOT_FOUND);
+  CHECK(FAT_Rename(&volume, "/nothing", "/other") == FAT_ERROR_NOT_FOUND);
+  CHECK(FAT_Rename(&volume, "/one", "/much too long") == FAT_ERROR_INVALID_NAME);
+  CHECK(FAT_Rename(&volume, "/", "/other") == FAT_ERROR_INVALID_NAME);
+  CHECK(FAT_Rename(&volume, "/dir", "/dir/dir") == FAT_ERROR_INSIDE_ITSELF);
+  CHECK(FAT_Rename(&volume, "/dir", "/dir/sub/dir") == FAT_ERROR_INSIDE_ITSELF);
+  CHECK(FAT_Rename(&volume, "/one", "/dir/sub/three") == FAT_OK);
+  CHECK(!FAT_Open(&volume, "/one", &file));
+  CHECK(FAT_Rename(&volume, "/dir/sub", "/moved") == FAT_OK); // its parent is the root now
+  CHECK(FAT_Open(&volume, "/moved/../moved/three", &file) && file.Size == 3);
+  CHECK(!FAT_Open(&volume, "/dir/sub", &file));
+  CHECK(FAT_Rename(&volume, "/moved", "/dir/sub") == FAT_OK);
+  CHECK(FAT_Open(&volume, "/dir/sub/../two", &file) && file.Size == 3);
+  CHECK(FAT_Remove(&volume, "/dir/sub/three") == FAT_OK);
+  CHECK(FAT_Remove(&volume, "/dir/two") == FAT_OK);
 
   // the disk is full: the file must keep its contents
   uint32_t tooBig = image.SectorCount * FAT_SECTOR_SIZE;
@@ -355,7 +379,26 @@ static void TestFatWrites(const char *imagePath)
     char path[32];
     snprintf(path, sizeof(path), "/dir/sub/file%d.bin", i);
 
-    if (rand() % 3 == 0)
+    int other = rand() % MODEL_FILES;
+    if (rand() % 4 == 0 && other != i)
+    {
+      char otherPath[32];
+      snprintf(otherPath, sizeof(otherPath), "/dir/sub/file%d.bin", other);
+      FAT_Status expected = (sizes[i] < 0) ? FAT_ERROR_NOT_FOUND : (sizes[other] >= 0) ? FAT_ERROR_EXISTS : FAT_OK;
+      CHECK((FAT_Rename(&volume, path, "/moving.bin") == FAT_OK) == (sizes[i] >= 0));
+      CHECK(FAT_Rename(&volume, "/moving.bin", otherPath) == expected);
+      if (expected == FAT_ERROR_EXISTS)
+      {
+        CHECK(FAT_Rename(&volume, "/moving.bin", path) == FAT_OK);
+      }
+      else if (expected == FAT_OK)
+      {
+        sizes[other] = sizes[i];
+        seeds[other] = seeds[i];
+        sizes[i] = -1;
+      }
+    }
+    else if (rand() % 3 == 0)
     {
       FAT_Status expected = (sizes[i] < 0) ? FAT_ERROR_NOT_FOUND : FAT_OK;
       CHECK(FAT_Remove(&volume, path) == expected);

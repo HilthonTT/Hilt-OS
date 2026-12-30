@@ -293,6 +293,22 @@ def test_files():
         check("cd ..")
         check("rm work")
         check("cd work", "work: no such file or directory\n")
+
+        # directories are moved with everything in them
+        check("mkdir one")
+        check("mkdir two")
+        check("echo inside > one/a.txt")
+        check("mv one two")
+        check("mv two/one two/new")
+        check("cat two/new/a.txt", "inside\n")
+        check("mv two two/new", "two: a directory can't be inside itself\n")
+        check("cd two/new")
+        check("mv /two /other", "/two: the current directory is in it\n")
+        check("cd /")
+        check("echo old > b.txt")
+        check("mv two/new/a.txt b.txt")  # replaces it
+        check("cat b.txt", "inside\n")
+        check("rm two/new two b.txt")
         check("touch empty")
         check_contains(qemu.run("ls"), "empty                0 bytes")
         check("echo x > much-too-long.txt", "much-too-long.txt: invalid name; "

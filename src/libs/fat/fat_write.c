@@ -8,6 +8,7 @@
 #define FREE_CLUSTER 0
 
 #define MAX_PATH 256
+#define MAX_DEPTH MAX_PATH // of directories; more than any path can have
 #define DEFAULT_DATE 0x0021 // 1980-01-01; there is no clock here
 
 #define INFO_FREE_COUNT_OFFSET 488 // followed by the next free cluster
@@ -291,8 +292,7 @@ static FAT_Status FindFreeEntry(FAT_Volume *volume, uint32_t directoryCluster, E
   return FAT_OK;
 }
 
-static FAT_Status AddEntry(FAT_Volume *volume, uint32_t directoryCluster, const uint8_t *shortName,
-                           uint8_t attributes, uint32_t cluster, uint32_t size)
+static FAT_Status AddEntry(FAT_Volume *volume, uint32_t directoryCluster, const FAT_DirectoryEntry *entry)
 {
   EntryLocation location;
   FAT_Status status = FindFreeEntry(volume, directoryCluster, &location);
@@ -300,7 +300,12 @@ static FAT_Status AddEntry(FAT_Volume *volume, uint32_t directoryCluster, const 
   {
     return status;
   }
+  return WriteEntry(volume, location, entry) ? FAT_OK : FAT_ERROR_IO;
+}
 
+static FAT_Status AddNewEntry(FAT_Volume *volume, uint32_t directoryCluster, const uint8_t *shortName,
+                              uint8_t attributes, uint32_t cluster, uint32_t size)
+{
   FAT_DirectoryEntry entry = {
       .Attributes = attributes,
       .CreatedDate = DEFAULT_DATE,
@@ -310,8 +315,35 @@ static FAT_Status AddEntry(FAT_Volume *volume, uint32_t directoryCluster, const 
   };
   memcpy(entry.Name, shortName, SHORT_NAME_SIZE);
   SetEntryCluster(&entry, cluster);
+  return AddEntry(volume, directoryCluster, &entry);
+}
 
-  return WriteEntry(volume, location, &entry) ? FAT_OK : FAT_ERROR_IO;
+// Deletes the entries of a directory between two positions
+static bool DeleteEntries(FAT_Volume *volume, uint32_t directoryCluster, uint32_t begin, uint32_t end)
+{
+  FAT_File directory;
+  FAT_OpenCluster(volume, directoryCluster, true, 0, &directory);
+
+  while (directory.Position < end)
+  {
+    FAT_DirectoryEntry entry;
+    EntryLocation location;
+    bool isPart = directory.Position >= begin;
+
+    if (!ReadRawEntry(&directory, &entry, &location))
+    {
+      return false;
+    }
+    if (isPart)
+    {
+      entry.Name[0] = ENTRY_DELETED;
+      if (!WriteEntry(volume, location, &entry))
+      {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 static bool IsValidNewName(const char *name)
@@ -377,6 +409,41 @@ static bool IsEmptyDirectory(FAT_Volume *volume, uint32_t cluster)
     }
   }
   return true;
+}
+
+// The entry of a directory which refers to its parent
+static bool FindParentEntry(FAT_Volume *volume, uint32_t cluster, FoundEntry *foundOut)
+{
+  uint8_t name[SHORT_NAME_SIZE];
+  memset(name, ' ', SHORT_NAME_SIZE);
+  memset(name, '.', 2);
+
+  FAT_File directory;
+  FAT_OpenCluster(volume, cluster, true, 0, &directory);
+  return FindEntry(&directory, name, foundOut);
+}
+
+// Is a directory the same as another one, or somewhere inside of it?
+static FAT_Status CheckIsOutside(FAT_Volume *volume, uint32_t cluster, uint32_t outerCluster)
+{
+  for (int depth = 0; depth < MAX_DEPTH; depth++)
+  {
+    FoundEntry parent;
+    if (cluster == outerCluster)
+    {
+      return FAT_ERROR_INSIDE_ITSELF;
+    }
+    if (cluster == 0 || cluster == volume->RootCluster)
+    {
+      return FAT_OK;
+    }
+    if (!FindParentEntry(volume, cluster, &parent))
+    {
+      return FAT_ERROR_IO;
+    }
+    cluster = FAT_GetEntryCluster(volume, &parent.Entry);
+  }
+  return FAT_ERROR_IO; // the file system is damaged: this never ends
 }
 
 // ---- Public functions ----
@@ -448,7 +515,7 @@ FAT_Status FAT_WriteFile(FAT_Volume *volume, const char *path, const void *data,
   }
   else
   {
-    status = AddEntry(volume, directoryCluster, shortName, FAT_ATTRIBUTE_ARCHIVE, cluster, size);
+    status = AddNewEntry(volume, directoryCluster, shortName, FAT_ATTRIBUTE_ARCHIVE, cluster, size);
   }
 
   if (status != FAT_OK)
@@ -500,7 +567,7 @@ FAT_Status FAT_CreateDirectory(FAT_Volume *volume, const char *path)
 
   if (WriteChain(volume, cluster, (const uint8_t *)entries, sizeof(entries)))
   {
-    status = AddEntry(volume, parentCluster, shortName, FAT_ATTRIBUTE_DIRECTORY, cluster, 0);
+    status = AddNewEntry(volume, parentCluster, shortName, FAT_ATTRIBUTE_DIRECTORY, cluster, 0);
   }
   else
   {
@@ -539,26 +606,85 @@ FAT_Status FAT_Remove(FAT_Volume *volume, const char *path)
   }
 
   // delete the entry and the ones with its long file name
-  FAT_OpenCluster(volume, directoryCluster, true, 0, &directory);
-  while (directory.Position < found.EndPosition)
+  if (!DeleteEntries(volume, directoryCluster, found.FirstPosition, found.EndPosition))
   {
-    FAT_DirectoryEntry entry;
-    EntryLocation location;
-    bool isPart = directory.Position >= found.FirstPosition;
+    return FAT_ERROR_IO;
+  }
+  return FreeChain(volume, cluster) ? FAT_OK : FAT_ERROR_IO;
+}
 
-    if (!ReadRawEntry(&directory, &entry, &location))
+FAT_Status FAT_Rename(FAT_Volume *volume, const char *path, const char *newPath)
+{
+  FAT_File directory;
+  FoundEntry found, other;
+  uint8_t shortName[SHORT_NAME_SIZE];
+
+  FAT_Status status = OpenParent(volume, path, &directory, shortName);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+  uint32_t oldParent = directory.CurrentCluster;
+  if (!FindEntry(&directory, shortName, &found))
+  {
+    return FAT_ERROR_NOT_FOUND;
+  }
+
+  status = OpenParent(volume, newPath, &directory, shortName);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+  uint32_t newParent = directory.CurrentCluster;
+  if (FindEntry(&directory, shortName, &other))
+  {
+    bool isSame = other.Location.Lba == found.Location.Lba && other.Location.Offset == found.Location.Offset;
+    return isSame ? FAT_OK : FAT_ERROR_EXISTS;
+  }
+
+  FAT_DirectoryEntry entry = found.Entry;
+  memcpy(entry.Name, shortName, SHORT_NAME_SIZE);
+
+  if (newParent == oldParent)
+  {
+    // only one sector changes; then its old long file name isn't needed anymore
+    if (!WriteEntry(volume, found.Location, &entry) ||
+        !DeleteEntries(volume, oldParent, found.FirstPosition, found.EndPosition - sizeof(entry)))
     {
       return FAT_ERROR_IO;
     }
-    if (isPart)
+    return FAT_OK;
+  }
+
+  bool isDirectory = (entry.Attributes & FAT_ATTRIBUTE_DIRECTORY) != 0;
+  uint32_t cluster = FAT_GetEntryCluster(volume, &entry);
+  if (isDirectory)
+  {
+    status = CheckIsOutside(volume, newParent, cluster);
+    if (status != FAT_OK)
     {
-      entry.Name[0] = ENTRY_DELETED;
-      if (!WriteEntry(volume, location, &entry))
-      {
-        return FAT_ERROR_IO;
-      }
+      return status;
+    }
+    if (!FindParentEntry(volume, cluster, &other))
+    {
+      return FAT_ERROR_IO;
     }
   }
 
-  return FreeChain(volume, cluster) ? FAT_OK : FAT_ERROR_IO;
+  // Add it to the new directory before deleting it from the old one: if the power goes off
+  // in the middle, it is in both, but it isn't lost
+  status = AddEntry(volume, newParent, &entry);
+  if (status != FAT_OK)
+  {
+    return status;
+  }
+  if (isDirectory)
+  {
+    SetEntryCluster(&other.Entry, (newParent == volume->RootCluster) ? 0 : newParent);
+    if (!WriteEntry(volume, other.Location, &other.Entry))
+    {
+      return FAT_ERROR_IO;
+    }
+  }
+  return DeleteEntries(volume, oldParent, found.FirstPosition, found.EndPosition) ? FAT_OK : FAT_ERROR_IO;
 }
