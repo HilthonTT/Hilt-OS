@@ -9,7 +9,7 @@
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/tools/fat.out",
-            "args": [ "${workspaceFolder}/build/main_floppy.img", "/mydir/bigtext.txt"],
+            "args": [ "${workspaceFolder}/build/initrd.img", "/readme.txt"],
             "stopAtEntry": false,
             "cwd": "${fileDirname}",
             "environment": [],

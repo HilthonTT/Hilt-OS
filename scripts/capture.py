@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Takes the screenshots and records the GIFs in docs/images; needs ffmpeg.
+
+The names of the captures to make can be passed as arguments, for example "snake"."""
+
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+
+from qemu import Qemu  # noqa: E402
+
+OUTPUT_DIR = ROOT / "docs" / "images"
+TYPING_DELAY = 0.04
+
+
+def ffmpeg(*arguments):
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *map(str, arguments)], check=True)
+
+
+def take_screenshot(qemu, name):
+    time.sleep(0.2)  # let it finish drawing
+    with tempfile.TemporaryDirectory() as directory:
+        image = Path(directory) / "screen.ppm"
+        qemu.screenshot(image)
+        ffmpeg("-i", image, OUTPUT_DIR / f"{name}.png")
+
+
+class Recorder:
+    """Records the screen to a GIF, while the code inside of the with block runs."""
+
+    def __init__(self, qemu, name, fps=10, width=768, colors=32, crop=None):
+        self._qemu = qemu
+        self._output = OUTPUT_DIR / f"{name}.gif"
+        self._fps = fps
+        self._filters = [f"crop={crop}"] if crop else []
+        self._filters.append(f"scale={width}:-1:flags=area")
+        self._colors = colors
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._error = None
+
+    def __enter__(self):
+        self._directory = tempfile.TemporaryDirectory()
+        self._frames = []  # (time, path)
+
+        # the connection to QEMU is shared with the thread that presses keys
+        command = self._qemu.command
+
+        def locked_command(*args, **kwargs):
+            with self._lock:
+                return command(*args, **kwargs)
+
+        self._qemu.command = locked_command
+        self._thread = threading.Thread(target=self._record)
+        self._thread.start()
+        return self
+
+    def _record(self):
+        try:
+            next_frame = time.monotonic()
+            while not self._stop.is_set():
+                path = Path(self._directory.name) / f"{len(self._frames):05}.ppm"
+                self._frames.append((time.monotonic(), path))
+                self._qemu.screenshot(path)
+                next_frame += 1 / self._fps
+                time.sleep(max(0, next_frame - time.monotonic()))
+        except Exception as error:
+            self._error = error
+
+    def __exit__(self, exception_type, *_):
+        self._stop.set()
+        self._thread.join()
+        del self._qemu.command  # back to the method of the class
+        with self._directory:
+            if self._error:
+                raise self._error
+            if exception_type is None:
+                self._encode()
+
+    def _encode(self):
+        # use the real duration of the frames, so the speed is right
+        times = [frame_time for frame_time, _ in self._frames] + [time.monotonic()]
+        frame_list = Path(self._directory.name) / "frames.txt"
+        frame_list.write_text("".join(
+            f"file '{path}'\nduration {end - begin:.3f}\n"
+            for (begin, path), end in zip(self._frames, times[1:])))
+
+        filters = ",".join(self._filters)
+        ffmpeg("-f", "concat", "-safe", "0", "-i", frame_list, "-filter_complex",
+               f"fps={self._fps},{filters},split[a][b];"
+               f"[a]palettegen=max_colors={self._colors}:stats_mode=full[p];"
+               "[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
+               self._output)
+
+
+def type_slowly(qemu, text):
+    qemu.type(text, delay=TYPING_DELAY)
+
+
+def capture_shell():
+    # -S: the recording starts before the first instruction
+    with Qemu("floppy", ["-S"]) as qemu:
+        with Recorder(qemu, "boot"):
+            qemu.command("cont")
+            qemu.wait_for_prompt()
+            time.sleep(1.5)
+            for command in ("sysinfo", "ls", "cat readme.txt", "cd docs", "ls", "cat boot.txt", "date"):
+                type_slowly(qemu, command + "\n")
+                qemu.wait_for_prompt()
+                time.sleep(1)
+            time.sleep(1.5)
+
+
+def capture_screenshots():
+    with Qemu("disk") as qemu:
+        qemu.wait_for_prompt()
+        take_screenshot(qemu, "boot")
+        qemu.run("help")
+        take_screenshot(qemu, "help")
+
+        qemu.run("clear")
+        for command in ("sysinfo", "meminfo", "ls", "cat docs/boot.txt", "hexdump test.txt", "uptime"):
+            qemu.run(command)
+        take_screenshot(qemu, "commands")
+
+        qemu.run("clear")
+        qemu.type("crash\n")
+        qemu.wait_for("KERNEL PANIC!")
+        take_screenshot(qemu, "panic")
+
+
+def capture_text_mode():
+    with Qemu("floppy", ["-vga", "cirrus"]) as qemu:
+        qemu.wait_for_prompt()
+        qemu.run("sysinfo")
+        take_screenshot(qemu, "text-mode")
+
+
+def capture_gradient():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        qemu.type("gradient\n")
+        time.sleep(1)
+        take_screenshot(qemu, "gradient")
+        with Recorder(qemu, "gradient", fps=10, width=384, colors=128):
+            time.sleep(3)
+
+
+def find_tile(image, color):
+    """Position, in snake tiles, of the first tile with a color; None if there isn't any."""
+    header, data = image.split(b"\n255\n", 1)
+    width = int(header.split()[1])
+    for y in range(BOARD_ROWS):
+        for x in range(BOARD_COLUMNS):
+            pixel = 3 * ((BOARD_Y + y * 16 + 8) * width + BOARD_X + x * 16 + 8)
+            if data[pixel:pixel + 3] == color:
+                return x, y
+    return None
+
+
+# where src/kernel/apps/snake.c draws the board on a 1024x768 screen, in pixels
+BOARD_COLUMNS, BOARD_ROWS = 36, 20
+BOARD_X, BOARD_Y = 28 * 8, 14 * 16
+HEAD_COLOR = bytes((0x55, 0xFF, 0x55))
+FOOD_COLOR = bytes((0xFF, 0x55, 0x55))
+OPPOSITE = {"up": "down", "down": "up", "left": "right", "right": "left"}
+
+
+def play_snake(qemu, duration):
+    """Looks at the screen and goes straight to the food."""
+    direction = "right"
+    deadline = time.monotonic() + duration
+
+    with tempfile.TemporaryDirectory() as directory:
+        screen = Path(directory) / "screen.ppm"
+        while time.monotonic() < deadline:
+            qemu.screenshot(screen)
+            image = screen.read_bytes()
+            head, food = find_tile(image, HEAD_COLOR), find_tile(image, FOOD_COLOR)
+            if head is None or food is None:
+                continue  # it was being drawn
+
+            wanted = []
+            if food[0] != head[0]:
+                wanted.append("right" if food[0] > head[0] else "left")
+            if food[1] != head[1]:
+                wanted.append("down" if food[1] > head[1] else "up")
+            if direction in wanted or not wanted:
+                continue
+
+            if wanted[0] == OPPOSITE[direction]:
+                # turn around in two steps, away from the border
+                if direction in ("left", "right"):
+                    wanted = ["down" if head[1] < BOARD_ROWS / 2 else "up"]
+                else:
+                    wanted = ["right" if head[0] < BOARD_COLUMNS / 2 else "left"]
+            direction = wanted[0]
+            qemu.press(direction)
+            time.sleep(0.13)  # one step of the game
+
+
+def capture_snake():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        with Recorder(qemu, "snake", fps=12, width=640, colors=16, crop="640:416:192:176"):
+            type_slowly(qemu, "snake\n")
+            play_snake(qemu, 15)
+        take_screenshot(qemu, "snake")
+
+
+CAPTURES = {
+    "shell": capture_shell,
+    "screenshots": capture_screenshots,
+    "text_mode": capture_text_mode,
+    "gradient": capture_gradient,
+    "snake": capture_snake,
+}
+
+
+def main():
+    captures = [CAPTURES[name] for name in sys.argv[1:]] or list(CAPTURES.values())
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    with ThreadPoolExecutor(max_workers=len(captures)) as executor:
+        for future in [executor.submit(capture) for capture in captures]:
+            future.result()
+
+
+if __name__ == "__main__":
+    main()
