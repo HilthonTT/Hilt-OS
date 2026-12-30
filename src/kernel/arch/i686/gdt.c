@@ -45,7 +45,7 @@ typedef enum
   GDT_ACCESS_DATA_SEGMENT = 0x10,
   GDT_ACCESS_CODE_SEGMENT = 0x18,
 
-  GDT_ACCESS_DESCRIPTOR_TSS = 0x00,
+  GDT_ACCESS_DESCRIPTOR_TSS = 0x09,
 
   GDT_ACCESS_RING0 = 0x00,
   GDT_ACCESS_RING1 = 0x20,
@@ -81,13 +81,60 @@ static GDTEntry g_GDT[] = {
               0xFFFFF,
               GDT_ACCESS_PRESENT | GDT_ACCESS_RING0 | GDT_ACCESS_DATA_SEGMENT | GDT_ACCESS_DATA_WRITEABLE,
               GDT_FLAG_32BIT | GDT_FLAG_GRANULARITY_4K),
+
+    // User 32-bit code segment; the memory is protected by paging
+    GDT_ENTRY(0,
+              0xFFFFF,
+              GDT_ACCESS_PRESENT | GDT_ACCESS_RING3 | GDT_ACCESS_CODE_SEGMENT | GDT_ACCESS_CODE_READABLE,
+              GDT_FLAG_32BIT | GDT_FLAG_GRANULARITY_4K),
+
+    // User 32-bit data segment
+    GDT_ENTRY(0,
+              0xFFFFF,
+              GDT_ACCESS_PRESENT | GDT_ACCESS_RING3 | GDT_ACCESS_DATA_SEGMENT | GDT_ACCESS_DATA_WRITEABLE,
+              GDT_FLAG_32BIT | GDT_FLAG_GRANULARITY_4K),
+
+    // Task state segment, filled by i686_GDT_Initialize
+    GDT_ENTRY(0, 0, 0, 0),
+};
+
+// We don't use hardware task switching: this only tells the CPU which stack to
+// use when an interrupt occurs in ring 3
+typedef struct
+{
+  uint32_t PreviousTask;
+  uint32_t Esp0;
+  uint32_t Ss0;
+  uint32_t Unused[22];
+  uint16_t Trap;
+  uint16_t IoMapBase;
+} __attribute__((packed)) TaskState;
+
+_Static_assert(sizeof(TaskState) == 104, "wrong size of the task state segment");
+
+static TaskState g_TaskState = {
+    .Ss0 = i686_GDT_DATA_SEGMENT,
+    .IoMapBase = sizeof(TaskState), // no map: programs can't use any port
 };
 
 static GDTDescriptor g_GDTDescriptor = {sizeof(g_GDT) - 1, g_GDT};
 
 void __attribute__((cdecl)) i686_GDT_Load(GDTDescriptor *descriptor, uint16_t codeSegment, uint16_t dataSegment);
 
+void __attribute__((cdecl)) i686_GDT_LoadTaskState(uint16_t segment);
+
+void i686_GDT_SetKernelStack(uint32_t esp)
+{
+  g_TaskState.Esp0 = esp;
+}
+
 void i686_GDT_Initialize(void)
 {
+  uint32_t taskState = (uint32_t)&g_TaskState;
+  g_GDT[i686_GDT_TSS_SEGMENT / sizeof(GDTEntry)] = (GDTEntry)GDT_ENTRY(
+      taskState, sizeof(g_TaskState) - 1,
+      GDT_ACCESS_PRESENT | GDT_ACCESS_RING0 | GDT_ACCESS_DESCRIPTOR_TSS, GDT_FLAG_GRANULARITY_1B);
+
   i686_GDT_Load(&g_GDTDescriptor, i686_GDT_CODE_SEGMENT, i686_GDT_DATA_SEGMENT);
+  i686_GDT_LoadTaskState(i686_GDT_TSS_SEGMENT);
 }

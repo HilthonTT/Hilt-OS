@@ -1,6 +1,7 @@
 #include "filesystem.h"
 #include <core/memory.h>
 #include <core/string.h>
+#include <drivers/ata.h>
 
 typedef struct
 {
@@ -10,6 +11,9 @@ typedef struct
 
 static Ramdisk g_Ramdisk;
 static FAT_Volume g_Volume;
+static ATA_Partition g_Partition;
+static bool g_IsPersistent = false;
+static uint32_t g_ChangeCount = 0;
 
 static bool ReadSectors(void *context, uint32_t lba, uint32_t count, void *dataOut)
 {
@@ -37,13 +41,60 @@ static bool WriteSectors(void *context, uint32_t lba, uint32_t count, const void
   return true;
 }
 
-bool FS_Initialize(uint32_t ramdiskAddress, uint32_t ramdiskSize)
+bool FS_MountRamdisk(uint32_t ramdiskAddress, uint32_t ramdiskSize)
 {
   g_Ramdisk.Data = (uint8_t *)ramdiskAddress;
   g_Ramdisk.SectorCount = ramdiskSize / FAT_SECTOR_SIZE;
 
   return FAT_Mount(&g_Volume, ReadSectors, &g_Ramdisk) &&
          FAT_EnableWrites(&g_Volume, WriteSectors) == FAT_OK;
+}
+
+static bool ReadPartition(void *context, uint32_t lba, uint32_t count, void *dataOut)
+{
+  return ATA_Read((const ATA_Partition *)context, lba, count, dataOut);
+}
+
+static bool WritePartition(void *context, uint32_t lba, uint32_t count, const void *data)
+{
+  return ATA_Write((const ATA_Partition *)context, lba, count, data);
+}
+
+bool FS_MountDisk(void)
+{
+  static FAT_Volume volume; // too big for the stack
+
+  if (!ATA_FindPartition(FS_DATA_LABEL, &g_Partition) ||
+      !FAT_Mount(&volume, ReadPartition, &g_Partition) ||
+      FAT_EnableWrites(&volume, WritePartition) != FAT_OK)
+  {
+    return false;
+  }
+
+  g_Volume = volume;
+  g_IsPersistent = true;
+  return true;
+}
+
+bool FS_IsPersistent(void)
+{
+  return g_IsPersistent;
+}
+
+// Makes sure that the changes are on the disk
+static FAT_Status Finish(FAT_Status status)
+{
+  g_ChangeCount++;
+  if (g_IsPersistent && !ATA_Flush(&g_Partition) && status == FAT_OK)
+  {
+    return FAT_ERROR_IO;
+  }
+  return status;
+}
+
+uint32_t FS_GetChangeCount(void)
+{
+  return g_ChangeCount;
 }
 
 const FAT_Volume *FS_GetVolume(void)
@@ -58,17 +109,17 @@ bool FS_Open(const char *path, FAT_File *fileOut)
 
 FAT_Status FS_WriteFile(const char *path, const void *data, uint32_t size)
 {
-  return FAT_WriteFile(&g_Volume, path, data, size);
+  return Finish(FAT_WriteFile(&g_Volume, path, data, size));
 }
 
 FAT_Status FS_CreateDirectory(const char *path)
 {
-  return FAT_CreateDirectory(&g_Volume, path);
+  return Finish(FAT_CreateDirectory(&g_Volume, path));
 }
 
 FAT_Status FS_Remove(const char *path)
 {
-  return FAT_Remove(&g_Volume, path);
+  return Finish(FAT_Remove(&g_Volume, path));
 }
 
 const char *FS_GetErrorMessage(FAT_Status status)

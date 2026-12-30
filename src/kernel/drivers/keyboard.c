@@ -3,6 +3,7 @@
 #include <arch/i686/irq.h>
 #include <core/arrays.h>
 #include <core/ctype.h>
+#include <process/thread.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -19,7 +20,7 @@
 #define SCANCODE_RIGHT_SHIFT 0x36
 #define SCANCODE_CAPS_LOCK 0x3A
 
-#define BUFFER_SIZE 64
+#define QUEUE_SIZE 256
 
 static const char g_Keymap[] =
     "\0\x1b"
@@ -42,25 +43,79 @@ static const char g_KeymapShift[] =
 _Static_assert(sizeof(g_Keymap) == sizeof(g_KeymapShift), "the keymaps must have the same keys");
 _Static_assert(sizeof(g_Keymap) == 0x53 + 2, "the last key of the keymaps must be 0x53");
 
-// Ring buffer: the interrupt handler writes, ReadKey reads
-static volatile uint16_t g_Buffer[BUFFER_SIZE];
-static volatile unsigned g_ReadPos = 0;
-static volatile unsigned g_WritePos = 0;
+// Ring buffer, so the interrupt handler can write while something else reads
+typedef struct
+{
+  uint16_t Keys[QUEUE_SIZE];
+  unsigned ReadPos;
+  unsigned WritePos;
+} KeyQueue;
+
+static volatile KeyQueue g_ConsoleQueue;
+static volatile KeyQueue g_DesktopQueue;
+static volatile bool g_HasDesktop = false;
+
+static volatile bool g_Interrupted = false;
 
 static bool g_Extended = false;
 static bool g_Shift = false;
 static bool g_Ctrl = false;
 static bool g_CapsLock = false;
 
+static void Push(volatile KeyQueue *queue, int key)
+{
+  unsigned next = (queue->WritePos + 1) % QUEUE_SIZE;
+
+  // drop the key if the queue is full
+  if (key != KEY_NONE && next != queue->ReadPos)
+  {
+    queue->Keys[queue->WritePos] = key;
+    queue->WritePos = next;
+  }
+}
+
+static int Pop(volatile KeyQueue *queue)
+{
+  if (queue->ReadPos == queue->WritePos)
+  {
+    return KEY_NONE;
+  }
+
+  int key = queue->Keys[queue->ReadPos];
+  queue->ReadPos = (queue->ReadPos + 1) % QUEUE_SIZE;
+  return key;
+}
+
+void KEYBOARD_SendToConsole(int key)
+{
+  uint32_t flags = i686_DisableInterrupts();
+  if (key == KEY_CTRL('c'))
+  {
+    g_Interrupted = true; // even if the queue is full
+  }
+  Push(&g_ConsoleQueue, key);
+  i686_RestoreInterrupts(flags);
+}
+
+void KEYBOARD_SetDesktop(bool hasDesktop)
+{
+  g_HasDesktop = hasDesktop;
+}
+
+int KEYBOARD_TryReadDesktopKey(void)
+{
+  return Pop(&g_DesktopQueue);
+}
+
 static void KEYBOARD_PushKey(int key)
 {
-  unsigned next = (g_WritePos + 1) % BUFFER_SIZE;
-
-  // drop the key if the buffer is full
-  if (key != KEY_NONE && next != g_ReadPos)
+  if (g_HasDesktop)
   {
-    g_Buffer[g_WritePos] = key;
-    g_WritePos = next;
+    Push(&g_DesktopQueue, key);
+  }
+  else
+  {
+    KEYBOARD_SendToConsole(key);
   }
 }
 
@@ -174,16 +229,27 @@ void KEYBOARD_Initialize(void)
   i686_RestoreInterrupts(flags);
 }
 
+bool KEYBOARD_IsInterrupted(void)
+{
+  return g_Interrupted;
+}
+
+void KEYBOARD_Flush(void)
+{
+  uint32_t flags = i686_DisableInterrupts();
+  g_ConsoleQueue.ReadPos = g_ConsoleQueue.WritePos;
+  g_Interrupted = false;
+  i686_RestoreInterrupts(flags);
+}
+
+void KEYBOARD_ClearInterrupted(void)
+{
+  g_Interrupted = false;
+}
+
 int KEYBOARD_TryReadKey(void)
 {
-  if (g_ReadPos == g_WritePos)
-  {
-    return KEY_NONE;
-  }
-
-  int key = g_Buffer[g_ReadPos];
-  g_ReadPos = (g_ReadPos + 1) % BUFFER_SIZE;
-  return key;
+  return Pop(&g_ConsoleQueue);
 }
 
 int KEYBOARD_ReadKey(void (*onIdle)(void))
@@ -202,6 +268,7 @@ int KEYBOARD_ReadKey(void (*onIdle)(void))
       i686_EnableInterrupts();
       return key;
     }
-    i686_WaitForInterrupt(); // also enables them
+    THREAD_Wait();
+    i686_EnableInterrupts();
   }
 }

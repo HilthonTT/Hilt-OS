@@ -22,6 +22,13 @@ typedef struct
 static char g_History[HISTORY_SIZE][SHELL_MAX_LINE];
 static unsigned g_HistoryCount = 0;
 
+static bool g_IsWaiting = false;
+
+bool LINE_IsWaiting(void)
+{
+  return g_IsWaiting;
+}
+
 static unsigned GetOldestHistory(void)
 {
   return (g_HistoryCount > HISTORY_SIZE) ? g_HistoryCount - HISTORY_SIZE : 0;
@@ -161,6 +168,8 @@ static void AddCandidate(Completion *completion, const char *name, char suffix)
   completion->Common[i] = '\0';
 }
 
+static void AddFiles(Completion *completion, const char *directory);
+
 static void AddCommands(Completion *completion)
 {
   const char *name;
@@ -168,6 +177,7 @@ static void AddCommands(Completion *completion)
   {
     AddCandidate(completion, name, ' ');
   }
+  AddFiles(completion, PROGRAMS_DIRECTORY);
 }
 
 static void AddFiles(Completion *completion, const char *directory)
@@ -207,11 +217,13 @@ static void Complete(Line *line)
     nameStart--;
   }
 
-  bool isCommand = true;
-  for (size_t i = 0; i < wordStart; i++)
+  // commands are the first word of the line, or the first one after a '|'
+  size_t previous = wordStart;
+  while (previous > 0 && line->Text[previous - 1] == ' ')
   {
-    isCommand = isCommand && line->Text[i] == ' ';
+    previous--;
   }
+  bool isCommand = nameStart == wordStart && (previous == 0 || line->Text[previous - 1] == '|');
 
   char directory[SHELL_MAX_LINE];
   memcpy(directory, &line->Text[wordStart], nameStart - wordStart);
@@ -275,7 +287,9 @@ void LINE_Read(char lineOut[SHELL_MAX_LINE], void (*printPrompt)(void))
 
   for (;;)
   {
+    g_IsWaiting = line.Length == 0;
     int key = KEYBOARD_ReadKey(STATUSBAR_Update);
+    g_IsWaiting = false;
 
     switch (key)
     {

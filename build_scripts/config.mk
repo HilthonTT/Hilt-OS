@@ -1,5 +1,5 @@
-# Hard disk image size in bytes (16 MB)
-MAKE_DISK_SIZE = 16777216
+# Hard disk image size in bytes (32 MB)
+MAKE_DISK_SIZE = 33554432
 
 # Tools for programs which run on the host
 export CFLAGS = -std=c11 -g -Wall -Wextra

@@ -137,6 +137,7 @@ void FRAMEBUFFER_Initialize(const FramebufferInfo *info)
       .Name = "VBE framebuffer",
       .Width = width,
       .Height = height,
+      .HeaderHeight = 1,
       .DrawCell = FRAMEBUFFER_DrawCell,
       .DrawCursor = FRAMEBUFFER_DrawCursor,
       .HideCursor = FRAMEBUFFER_HideCursor,
@@ -151,4 +152,9 @@ const FramebufferInfo *FRAMEBUFFER_GetInfo(void)
 const ConsoleDriver *FRAMEBUFFER_GetDriver(void)
 {
   return (g_Info.Address != 0) ? &g_Driver : NULL;
+}
+
+const uint8_t *FRAMEBUFFER_GetGlyph(char c)
+{
+  return g_Font[(uint8_t)c];
 }

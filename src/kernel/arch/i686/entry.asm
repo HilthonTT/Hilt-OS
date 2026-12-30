@@ -5,7 +5,7 @@
 
 [bits 32]
 
-KERNEL_STACK_SIZE equ 0x4000
+KERNEL_STACK_SIZE equ 0x8000
 
 extern KernelMain
 extern __bss_start

@@ -1,6 +1,6 @@
 include build_scripts/config.mk
 
-.PHONY: all floppy_image disk_image kernel bootloader mbr stage1 stage2 tools_fat \
+.PHONY: all floppy_image disk_image kernel bootloader mbr stage1 stage2 programs tools_fat \
 	run run_disk debug test clean always
 
 all: floppy_image disk_image tools_fat
@@ -9,6 +9,9 @@ include build_scripts/toolchain.mk
 
 IMAGE_FILES = $(BUILD_DIR)/stage1.bin $(BUILD_DIR)/stage2.bin $(BUILD_DIR)/kernel.bin $(BUILD_DIR)/initrd.img
 IMAGE_COMMON = build_scripts/image_common.sh
+
+ROOTFS = $(BUILD_DIR)/rootfs
+PROGRAMS = $(patsubst src/programs/%.c, $(BUILD_DIR)/programs/%, $(wildcard src/programs/*.c))
 
 #
 # Floppy image
@@ -24,15 +27,30 @@ $(BUILD_DIR)/main_floppy.img: $(IMAGE_FILES) build_scripts/make_floppy_image.sh 
 #
 disk_image: $(BUILD_DIR)/main_disk.raw
 
-$(BUILD_DIR)/main_disk.raw: $(BUILD_DIR)/mbr.bin $(IMAGE_FILES) build_scripts/make_disk_image.sh $(IMAGE_COMMON)
-	@./build_scripts/make_disk_image.sh $@ $(MAKE_DISK_SIZE)
+$(BUILD_DIR)/main_disk.raw: $(BUILD_DIR)/mbr.bin $(ROOTFS) $(IMAGE_FILES) build_scripts/make_disk_image.sh $(IMAGE_COMMON)
+	@./build_scripts/make_disk_image.sh $@ $(MAKE_DISK_SIZE) $(ROOTFS)
 	@echo "--> Created:  main_disk.raw"
 
 #
-# Ramdisk with the contents of rootfs/
+# The files of the OS: rootfs/ and the programs
 #
-$(BUILD_DIR)/initrd.img: $(shell find rootfs) build_scripts/make_initrd.sh | always
-	@./build_scripts/make_initrd.sh $@ rootfs
+$(ROOTFS): $(shell find rootfs) $(PROGRAMS)
+	@rm -rf $@
+	@cp -r rootfs $@
+	@mkdir -p $@/bin
+	@cp $(PROGRAMS) $@/bin
+	@touch $@
+
+programs: $(PROGRAMS)
+
+$(PROGRAMS) &: always
+	@$(MAKE) --no-print-directory -C src/programs
+
+#
+# Ramdisk with these files
+#
+$(BUILD_DIR)/initrd.img: $(ROOTFS) build_scripts/make_initrd.sh
+	@./build_scripts/make_initrd.sh $@ $(ROOTFS)
 	@echo "--> Created:  initrd.img"
 
 #

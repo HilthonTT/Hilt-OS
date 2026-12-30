@@ -9,6 +9,7 @@
 #include <fs/filesystem.h>
 #include <hal/hal.h>
 #include <mm/memory_map.h>
+#include <process/syscall.h>
 #include <shell/shell.h>
 #include <shell/statusbar.h>
 #include <stdio.h>
@@ -88,10 +89,16 @@ void __attribute__((cdecl, noreturn)) KernelMain(const BootParams *bootParams)
   PIT_Initialize();
   KEYBOARD_Initialize();
 
-  if (!FS_Initialize(g_BootParams.RamdiskAddress, g_BootParams.RamdiskSize))
+  if (!FS_MountRamdisk(g_BootParams.RamdiskAddress, g_BootParams.RamdiskSize))
   {
     Fail("Failed to mount the ramdisk!");
   }
+  if (g_BootParams.BootDrive & BIOS_HARD_DISK)
+  {
+    FS_MountDisk(); // if it fails, we continue with the ramdisk
+  }
+
+  SYSCALL_Initialize();
 
   STATUSBAR_Update();
   PrintBanner();

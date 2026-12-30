@@ -2,8 +2,10 @@
 #include "heap.h"
 #include <core/minmax.h>
 #include <stdio.h>
+#include <sys/syscall.h>
 
-#define ADDRESS_SPACE_END 0xFFFFF000ull
+// The addresses after this belong to the programs. Any memory there isn't used.
+#define HEAP_MAX_END ((uint64_t)USER_BASE)
 #define MIN_HEAP_SIZE 0x00100000
 
 static const BootParams *g_Params;
@@ -16,7 +18,7 @@ bool MEMORY_Initialize(const BootParams *params)
   for (uint32_t i = 0; i < params->MemoryRegionCount; i++)
   {
     const MemoryRegion *region = &params->MemoryRegions[i];
-    uint64_t end = min(region->Begin + region->Length, ADDRESS_SPACE_END);
+    uint64_t end = min(region->Begin + region->Length, HEAP_MAX_END);
 
     if (region->Type == MEMORY_REGION_USABLE &&
         region->Begin <= heapBegin &&

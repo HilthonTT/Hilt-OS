@@ -6,6 +6,7 @@ from each other, so they run in parallel."""
 
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,8 @@ def build_unit_tests(directory):
          ROOT / "tests/unit_tests.c",
          ROOT / "src/libs/core/format.c", ROOT / "src/libs/fat/fat.c", ROOT / "src/libs/fat/fat_write.c",
          ROOT / "src/kernel/mm/heap.c", ROOT / "src/kernel/fs/filesystem.c",
-         ROOT / "src/kernel/shell/calculator.c"],
+         ROOT / "src/kernel/shell/calculator.c",
+         ROOT / "src/kernel/process/elf.c"],
         check=True)
     return program
 
@@ -49,6 +51,11 @@ def build_unit_tests(directory):
 def test_unit():
     with tempfile.TemporaryDirectory() as directory:
         subprocess.run([build_unit_tests(directory)], check=True)
+
+
+def test_elf():
+    with tempfile.TemporaryDirectory() as directory:
+        subprocess.run([build_unit_tests(directory), "elf", BUILD_DIR / "programs/basic"], check=True)
 
 
 def test_fat_writes():
@@ -146,12 +153,12 @@ def check_shell(medium, drive, console, options=()):
     rootfs = ROOT / "rootfs"
 
     with Qemu(medium, options) as qemu:
-        check_contains(qemu.wait_for("hilt:"), "Found 8259 PIC.", "Hilt OS 1.0", f"started from the {drive}")
+        check_contains(qemu.wait_for("hilt:"), "Found 8259 PIC.", "Hilt OS 1.1", f"started from the {drive}")
 
         for file in ("readme.txt", "docs/boot.txt", "mydir/test.txt"):
             check_equal(qemu.run("cat " + file), (rootfs / file).read_text())
 
-        check_contains(qemu.run("ls"), "  docs/\n", "readme.txt", "26 bytes")
+        check_contains(qemu.run("ls"), "  docs/\n", "readme.txt", "26 bytes", "bin/")
         check_contains(qemu.run("tree"), "/\n", "  docs/\n    boot.txt\n")
         qemu.run("cd MyDir/../docs")
         check_equal(qemu.run("pwd"), "/docs\n")
@@ -170,7 +177,7 @@ def check_shell(medium, drive, console, options=()):
         check_equal(qemu.run("calc 1/0"), "calc: division by zero\n")
         check_contains(qemu.run("help"), "shutdown")
         check_contains(qemu.run("meminfo"), "usable", "Heap")
-        check_contains(qemu.run("sysinfo"), "Hilt OS", console, "FAT12, 256 KB")
+        check_contains(qemu.run("sysinfo"), "Hilt OS", console, "FAT")
         check_contains(qemu.run("nonsense"), "nonsense: command not found")
         check_contains(qemu.run("cat"), "Usage: cat")
         check_contains(qemu.run("date"), time.strftime("%Y-", time.gmtime()))
@@ -289,10 +296,164 @@ def test_files():
         check("cat out.txt")
 
 
+def test_programs():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+
+        def check(command, expected=""):
+            check_equal(qemu.run(command), expected)
+
+        check("hello", "Hello, world!\n")
+        check("bin/hello you there", "Hello, you!\n")
+        check("hello > hello.txt")
+        check("cat hello.txt", "Hello, world!\n")
+        check("./readme.txt", "/readme.txt: not a program\n")
+        check("./docs", "/docs: not a program\n")
+        check("cp bin/hello copy")
+        check("./copy", "Hello, world!\n")
+
+        # pipes
+        readme = (ROOT / "rootfs/readme.txt").read_text()
+        summary = f"{readme.count(chr(10))} lines, {len(readme.split())} words, {len(readme)} bytes\n"
+        check("wc readme.txt", summary)
+        check("cat readme.txt | wc", summary)
+        check("cat readme.txt | sort | grep THE",
+              "".join(line + "\n" for line in sorted(readme.splitlines()) if "the" in line.lower()))
+        check("sort readme.txt | wc > count.txt")
+        check("cat count.txt", summary)
+        check("ls | ", "missing command\n")
+        check("echo a > b.txt | wc", "only the last command can write to a file\n")
+        check("wc nothing", "nothing: can't read this file\nwc: failed with code 1\n")
+
+        # full screen
+        qemu.type("life\n")
+        time.sleep(0.5)
+        qemu.type("q")
+        qemu.wait_for_prompt()
+        qemu.type("tetris\n")
+        time.sleep(0.3)
+        for _ in range(16):  # let the pieces pile up
+            qemu.press("spc", delay=0.04)
+        qemu.wait_for("Game over! Your score: ")
+        qemu.wait_for_prompt()
+
+
+def test_protection():
+    """Programs can't break the kernel, or use its memory."""
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        before = qemu.run("meminfo")
+        for kind, reason in {
+                "null": "Page Fault", "kernel": "Page Fault", "code": "Page Fault", "stack": "Page Fault",
+                "halt": "General Protection Fault", "divide": "Divide by zero error",
+                "syscall": "invalid pointer in a system call"}.items():
+            check_contains(qemu.run("fault " + kind), f"The program crashed: {reason} at 4000")
+        check_contains(qemu.run("cat stolen.txt"), "no such file")
+
+        for command in ("fault loop", "life", "basic"):
+            qemu.type(command + "\n")
+            time.sleep(0.4)
+            qemu.press("ctrl", "c")
+            qemu.wait_for("^C")
+            qemu.wait_for_prompt()
+
+        check_equal(qemu.run("hello"), "Hello, world!\n")
+        check_equal(qemu.run("meminfo"), before)  # no leaks
+
+
+def test_basic():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        primes = [n for n in range(2, 101) if all(n % d for d in range(2, n))]
+        check_equal(qemu.run("basic basic/primes.bas"), "".join(f"{n} " for n in primes) + "\n")
+
+        qemu.type("basic\n")
+        qemu.wait_for("> ")
+
+        def check(line, expected=""):
+            qemu.type(line + "\n")
+            qemu.wait_for(line + "\n")
+            check_equal(qemu.wait_for("> "), expected)
+
+        check('print 1+2*3; " "; (1+2)*3; " "; -7/2; " "; 7 % 4', "7 9 -3 3\n")
+        check("print 2>1; 1>2; 1<>1; 2<=2; 3>=4; 5=5", "100101\n")
+        check("print 1/0", "division by zero\n")
+        check("next", "NEXT without FOR\n")
+        check("goto 5", "there is no line with that number\n")
+        check("hello", "expected a variable, from A to Z\n")
+        check("30 return")
+        check("10 for i = 3 to 1 step -1: gosub 20: next i: end")
+        check("20 print i*i;", "")
+        check("25 print \",\";", "")
+        check("run", "9,4,1,")
+        check("20")
+        check("run", "Line 10: there is no line with that number\n")
+        check("list", '10 for i = 3 to 1 step -1: gosub 20: next i: end\n25 print ",";\n30 return\n')
+        check("save test.bas")
+        check("new")
+        check("list")
+        check("load test.bas")
+        check("50 input x: print x*2")
+        qemu.type("exit\n")
+        qemu.wait_for_prompt()
+        check_contains(qemu.run("cat test.bas"), "10 for i = 3")
+
+        qemu.type("basic basic/guess.bas\n")
+        qemu.wait_for("Your guess? ")
+        low, high = 1, 100
+        while True:
+            guess = (low + high) // 2
+            qemu.type(f"{guess}\n")
+            qemu.wait_for("\n")
+            answer = qemu.wait_for("\n")
+            if "Correct" in answer:
+                break
+            low, high = (guess + 1, high) if "small" in answer else (low, guess - 1)
+            assert low <= high
+        qemu.wait_for_prompt()
+
+
+def test_persistence():
+    """Files are kept on the hard disk, even if the power goes off right after saving."""
+    with tempfile.TemporaryDirectory() as directory:
+        disk = Path(directory) / "disk.raw"
+        shutil.copy(BUILD_DIR / "main_disk.raw", disk)
+
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+            check_contains(qemu.run("sysinfo"), "FAT16", "on the hard disk")
+            qemu.run("mkdir work")
+            qemu.run("cat readme.txt readme.txt > work/copy.txt")
+            qemu.run("rm test.txt")
+            qemu.run("echo saved > note.txt")
+            # leaving the block kills QEMU
+
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+            check_equal(qemu.run("cat note.txt"), "saved\n")
+            check_equal(qemu.run("cat work/copy.txt"), 2 * (ROOT / "rootfs/readme.txt").read_text())
+            check_contains(qemu.run("cat test.txt"), "no such file")
+
+        partition = Path(directory) / "data.img"
+        partition.write_bytes(disk.read_bytes()[(2048 + 16384) * 512:])
+        fsck = subprocess.run(["fsck.fat", "-n", partition], capture_output=True, text=True)
+        assert fsck.returncode == 0, fsck.stdout
+
+        # without our label it isn't our partition: don't touch it
+        subprocess.run(["fatlabel", partition, "OTHER"], check=True, capture_output=True)
+        image = disk.read_bytes()[:(2048 + 16384) * 512] + partition.read_bytes()
+        disk.write_bytes(image)
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+            check_contains(qemu.run("sysinfo"), "in memory")
+            qemu.run("echo x > other.txt")
+        assert disk.read_bytes() == image
+
+
 def test_full_disk():
     with Qemu() as qemu:
         qemu.wait_for_prompt()
-        qemu.run("help > a.txt")
+        qemu.run("cat readme.txt readme.txt > a.txt")
         for source, destination in ("ab", "bc", "cd"):  # each one is 3 times bigger
             check_equal(qemu.run("cat {0}.txt {0}.txt {0}.txt > {1}.txt".format(source, destination)), "")
 

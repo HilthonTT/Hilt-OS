@@ -1,6 +1,7 @@
 #include "pit.h"
 #include <arch/i686/io.h>
 #include <arch/i686/irq.h>
+#include <process/thread.h>
 
 #define PIT_CHANNEL0_PORT 0x40
 #define PIT_COMMAND_PORT 0x43
@@ -43,6 +44,6 @@ void PIT_Sleep(uint32_t milliseconds)
 
   while (PIT_GetMilliseconds() < end)
   {
-    i686_WaitForInterrupt();
+    THREAD_Wait();
   }
 }

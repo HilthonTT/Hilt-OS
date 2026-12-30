@@ -3,6 +3,7 @@
 #include <arch/i686/idt.h>
 #include <arch/i686/irq.h>
 #include <arch/i686/isr.h>
+#include <arch/i686/paging.h>
 #include <arch/i686/power.h>
 
 void HAL_Initialize(void)
@@ -10,6 +11,7 @@ void HAL_Initialize(void)
   i686_GDT_Initialize();
   i686_IDT_Initialize();
   i686_ISR_Initialize();
+  i686_Paging_Initialize();
   i686_IRQ_Initialize();
 }
 

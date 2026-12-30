@@ -11,11 +11,12 @@ typedef struct
 } Cell;
 
 static const ConsoleDriver *g_Driver = NULL;
+static const ConsoleDriver *g_FirstDriver = NULL;
 
 // Contents of the screen. Video memory is very slow to read, so we never do it.
 static Cell *g_Cells;
 
-static int g_X = 0, g_Y = CONSOLE_HEADER_HEIGHT;
+static int g_X = 0, g_Y = 0;
 static uint8_t g_Color = CONSOLE_DEFAULT_COLOR;
 static bool g_CursorVisible = true;
 
@@ -52,7 +53,7 @@ static void UpdateCell(int x, int y, Cell newCell)
 
 static void Scroll(void)
 {
-  for (int y = CONSOLE_HEADER_HEIGHT; y < g_Driver->Height - 1; y++)
+  for (int y = CONSOLE_GetHeaderHeight(); y < g_Driver->Height - 1; y++)
   {
     for (int x = 0; x < g_Driver->Width; x++)
     {
@@ -76,13 +77,33 @@ bool CONSOLE_Initialize(const ConsoleDriver *driver)
     return false;
   }
 
+  g_FirstDriver = driver;
+  CONSOLE_SetDriver(driver);
+  return true;
+}
+
+void CONSOLE_SetDriver(const ConsoleDriver *driver)
+{
   g_Driver = driver;
-  for (int x = 0; x < driver->Width * CONSOLE_HEADER_HEIGHT; x++)
+  g_Color = CONSOLE_DEFAULT_COLOR;
+  for (int x = 0; x < driver->Width * driver->HeaderHeight; x++)
   {
     g_Cells[x] = (Cell){' ', CONSOLE_DEFAULT_COLOR};
   }
   CONSOLE_Clear();
-  return true;
+}
+
+void CONSOLE_RestoreDriver(void)
+{
+  if (g_Driver != g_FirstDriver)
+  {
+    CONSOLE_SetDriver(g_FirstDriver);
+  }
+}
+
+int CONSOLE_GetHeaderHeight(void)
+{
+  return g_Driver->HeaderHeight;
 }
 
 const ConsoleDriver *CONSOLE_GetDriver(void)
@@ -104,13 +125,13 @@ void CONSOLE_Redraw(void)
 
 void CONSOLE_Clear(void)
 {
-  for (int i = g_Driver->Width * CONSOLE_HEADER_HEIGHT; i < g_Driver->Width * g_Driver->Height; i++)
+  for (int i = g_Driver->Width * CONSOLE_GetHeaderHeight(); i < g_Driver->Width * g_Driver->Height; i++)
   {
     g_Cells[i] = (Cell){' ', g_Color};
   }
 
   g_X = 0;
-  g_Y = CONSOLE_HEADER_HEIGHT;
+  g_Y = CONSOLE_GetHeaderHeight();
   CONSOLE_Redraw();
 }
 
@@ -143,7 +164,7 @@ void CONSOLE_PutChar(char c)
     {
       g_X--;
     }
-    else if (g_Y > CONSOLE_HEADER_HEIGHT)
+    else if (g_Y > CONSOLE_GetHeaderHeight())
     {
       g_X = g_Driver->Width - 1;
       g_Y--;

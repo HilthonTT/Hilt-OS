@@ -32,3 +32,10 @@ i686_GDT_Load:
     mov esp, ebp
     pop ebp
     ret
+
+; void __attribute__((cdecl)) i686_GDT_LoadTaskState(uint16_t segment);
+global i686_GDT_LoadTaskState
+i686_GDT_LoadTaskState:
+    mov ax, [esp + 4]
+    ltr ax
+    ret

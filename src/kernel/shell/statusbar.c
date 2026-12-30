@@ -15,6 +15,11 @@ void STATUSBAR_Update(void)
 {
   static uint64_t nextUpdate = 0;
 
+  if (CONSOLE_GetHeaderHeight() == 0)
+  {
+    return; // the desktop has its own clock
+  }
+
   uint64_t now = PIT_GetMilliseconds();
   if (now < nextUpdate)
   {

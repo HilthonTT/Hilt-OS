@@ -5,9 +5,9 @@
 #include <apps/editor.h>
 #include <apps/gradient.h>
 #include <apps/snake.h>
+#include <arch/i686/cpu.h>
 #include <core/arrays.h>
 #include <core/string.h>
-#include <cpuid.h>
 #include <drivers/console/console.h>
 #include <drivers/pit.h>
 #include <drivers/rtc.h>
@@ -16,6 +16,8 @@
 #include <mm/memory_map.h>
 #include <stdio.h>
 #include <version.h>
+
+#define HELP_COLUMNS 6
 
 typedef struct
 {
@@ -122,33 +124,21 @@ static void sysinfo(int argc, char **argv)
   (void)argc, (void)argv;
   const ConsoleDriver *console = CONSOLE_GetDriver();
   const FAT_Volume *volume = FS_GetVolume();
-  unsigned eax, ebx, ecx, edx;
+  char processor[CPU_NAME_SIZE];
 
   PrintLabel("System");
   printf(OS_NAME " " OS_VERSION "\n");
 
-  if (__get_cpuid(0, &eax, &ebx, &ecx, &edx))
-  {
-    unsigned vendor[] = {ebx, edx, ecx, 0};
-
-    // the name of the processor is returned by 3 functions, 16 bytes each
-    unsigned name[13] = {0};
-    if (__get_cpuid(0x80000004, &name[8], &name[9], &name[10], &name[11]))
-    {
-      __get_cpuid(0x80000002, &name[0], &name[1], &name[2], &name[3]);
-      __get_cpuid(0x80000003, &name[4], &name[5], &name[6], &name[7]);
-    }
-
-    PrintLabel("Processor");
-    printf("%s\n", name[0] ? (const char *)name : (const char *)vendor);
-  }
-
+  CPU_GetName(processor);
+  PrintLabel("Processor");
+  printf("%s\n", processor);
   PrintLabel("Memory");
   printf("%llu KB\n", MEMORY_GetUsableSize() / 1024);
   PrintLabel("Display");
   printf("%s, %dx%d characters\n", console->Name, console->Width, console->Height);
-  PrintLabel("Ramdisk");
-  printf("FAT%d, %lu KB\n", volume->Type, volume->TotalSectors * FAT_SECTOR_SIZE / 1024);
+  PrintLabel("Files");
+  printf("FAT%d, %lu KB, %s\n", volume->Type, volume->TotalSectors / (1024 / FAT_SECTOR_SIZE),
+         FS_IsPersistent() ? "on the hard disk" : "in memory");
 }
 
 static void gradient(int argc, char **argv)
@@ -210,7 +200,7 @@ static const Command g_Commands[] = {
     {"date", "", "Show the date and time", 0, date},
     {"history", "", "Show the last commands", 0, history},
     {"clear", "", "Clear the screen", 0, clear},
-    {"help", "", "Show this list", 0, help},
+    {"help", "[command]", "Explain the commands", 0, help},
 
     {NULL, NULL, "System", 0, NULL},
     {"sysinfo", "", "Show information about the system", 0, sysinfo},
@@ -225,22 +215,85 @@ static const Command g_Commands[] = {
     {"gradient", "", "Graphics demo", 0, gradient},
 };
 
+// Prints names next to each other, in lines which aren't too long
+static void PrintName(const char *name, int *column)
+{
+  if (*column == HELP_COLUMNS)
+  {
+    printf("\n%-11s", "");
+    *column = 0;
+  }
+  printf("%-10s", name);
+  (*column)++;
+}
+
+static void PrintPrograms(void)
+{
+  FAT_File directory;
+  FAT_DirectoryEntry entry;
+  int column = 0;
+
+  cprintf(COLOR_ACCENT, "\n  %-9s", "Programs");
+  if (!FS_Open(PROGRAMS_DIRECTORY, &directory))
+  {
+    return;
+  }
+  while (FAT_ReadEntry(&directory, &entry))
+  {
+    if (!(entry.Attributes & FAT_ATTRIBUTE_DIRECTORY))
+    {
+      char name[FAT_NAME_SIZE];
+      FAT_GetEntryName(&entry, name);
+      PrintName(name, &column);
+    }
+  }
+}
+
+static void PrintCommandHelp(const Command *command)
+{
+  cprintf(COLOR_STRONG, "%s ", command->Name);
+  cprintf(COLOR_MUTED, "%s\n", command->Arguments);
+  printf("  %s\n", command->Description);
+}
+
 static void help(int argc, char **argv)
 {
-  (void)argc, (void)argv;
+  int column = 0;
+
   for (size_t i = 0; i < SIZE(g_Commands); i++)
   {
     const Command *command = &g_Commands[i];
-    if (command->Name == NULL)
+    if (argc > 1)
     {
-      cprintf(COLOR_ACCENT, "%s\n", command->Description);
-      continue;
+      if (command->Name != NULL && strcmp(command->Name, argv[1]) == 0)
+      {
+        PrintCommandHelp(command);
+        return;
+      }
     }
-    cprintf(COLOR_STRONG, "  %-10s", command->Name);
-    cprintf(COLOR_MUTED, "%-16s", command->Arguments);
-    printf("%s\n", command->Description);
+    else if (command->Name == NULL)
+    {
+      cprintf(COLOR_ACCENT, "%s  %-9s", (i > 0) ? "\n" : "", command->Description);
+      column = 0;
+    }
+    else
+    {
+      PrintName(command->Name, &column);
+    }
   }
-  cprintf(COLOR_MUTED, "\nAdd > file or >> file to save the output. Tab completes names.\n");
+
+  if (argc > 1)
+  {
+    eprintf("%s: there is no help about this\n", argv[1]);
+    return;
+  }
+
+  PrintPrograms();
+  cprintf(COLOR_MUTED, "\n\n  help <command>          more about a command\n"
+                       "  command > file          save the output; >> adds it to the end\n"
+                       "  command | program       send the output to a program\n"
+                       "  Tab                     complete names\n"
+                       "  Ctrl+C                  stop a program\n");
 }
 
 const char *COMMANDS_GetName(int index)

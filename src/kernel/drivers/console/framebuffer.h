@@ -16,3 +16,7 @@ uint32_t FRAMEBUFFER_MapColor(uint8_t red, uint8_t green, uint8_t blue);
 
 // Pixels of a line; they should only be written to
 volatile uint32_t *FRAMEBUFFER_GetLine(int y);
+
+// The lines of a character of the font of the BIOS, 8x16 pixels. The leftmost pixel is
+// the most significant bit.
+const uint8_t *FRAMEBUFFER_GetGlyph(char c);

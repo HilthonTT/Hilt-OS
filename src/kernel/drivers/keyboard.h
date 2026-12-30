@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdbool.h>
+
 // PS/2 keyboard, US layout
 
 // Printable keys are represented by their ASCII codes, including '\n', '\b' and
@@ -28,5 +30,19 @@ void KEYBOARD_Initialize(void);
 // while waiting.
 int KEYBOARD_ReadKey(void (*onIdle)(void));
 
+// Was Ctrl+C pressed since the last call to KEYBOARD_Flush or KEYBOARD_ClearInterrupted?
+bool KEYBOARD_IsInterrupted(void);
+
+// Forgets the keys which weren't read yet, and the last Ctrl+C
+void KEYBOARD_Flush(void);
+void KEYBOARD_ClearInterrupted(void);
+
 // Returns KEY_NONE if no key was pressed
 int KEYBOARD_TryReadKey(void);
+
+// ---- For the desktop ----
+
+// Afterwards, the keys only arrive at the console if the desktop sends them
+void KEYBOARD_SetDesktop(bool hasDesktop);
+int KEYBOARD_TryReadDesktopKey(void);
+void KEYBOARD_SendToConsole(int key);

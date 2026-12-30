@@ -2,10 +2,17 @@
 #include "gdt.h"
 #include "idt.h"
 #include "io.h"
+#include "paging.h"
 #include <core/arrays.h>
 #include <drivers/console/console.h>
+#include <process/process.h>
+#include <process/thread.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <sys/syscall.h>
+
+#define EXCEPTION_PAGE_FAULT 14
+#define TIMER_INTERRUPT 0x20
 
 static ISRHandler g_ISRHandlers[IDT_ENTRY_COUNT];
 
@@ -46,27 +53,46 @@ void i686_ISR_Initialize(void)
     i686_IDT_SetGate(i, i686_ISR_EntryPoints[i], i686_GDT_CODE_SEGMENT,
                      IDT_FLAG_PRESENT | IDT_FLAG_RING0 | IDT_FLAG_GATE_32BIT_INT);
   }
+
+  // the only one that programs can call
+  i686_IDT_SetGate(SYSCALL_INTERRUPT, i686_ISR_EntryPoints[SYSCALL_INTERRUPT], i686_GDT_CODE_SEGMENT,
+                   IDT_FLAG_PRESENT | IDT_FLAG_RING3 | IDT_FLAG_GATE_32BIT_INT);
 }
 
 static void __attribute__((noreturn)) UnhandledException(const Registers *regs)
 {
   const char *name = g_Exceptions[regs->interrupt];
+  if (name == NULL)
+  {
+    name = "Reserved exception";
+  }
 
-  // The CPU doesn't push esp and ss, because the kernel always runs in ring 0.
+  if (i686_ISR_IsFromUser(regs))
+  {
+    PROCESS_Crash(name, regs->eip); // only the program has to stop
+  }
+
+  // The CPU doesn't push esp and ss, because it was already in ring 0.
   // Before the interrupt, the stack ended where they would have been.
   uint32_t esp = (uint32_t)&regs->esp;
 
+  CONSOLE_RestoreDriver(); // the desktop can't draw anymore
   StopCapture();
   printf("\n");
   CONSOLE_SetColor(CONSOLE_COLOR(COLOR_STRONG, COLOR_ERROR));
   printf(" KERNEL PANIC ");
   CONSOLE_SetColor(CONSOLE_DEFAULT_COLOR);
-  cprintf(COLOR_STRONG, "  %s", name ? name : "Reserved exception");
+  cprintf(COLOR_STRONG, "  %s", name);
   cprintf(COLOR_MUTED, " (exception %u, error code %lx)\n\n", (unsigned)regs->interrupt, regs->error);
 
   printf("  eax %08lx   ebx %08lx   ecx %08lx   edx %08lx\n", regs->eax, regs->ebx, regs->ecx, regs->edx);
   printf("  esi %08lx   edi %08lx   ebp %08lx   esp %08lx\n", regs->esi, regs->edi, regs->ebp, (unsigned long)esp);
   printf("  eip %08lx   efl %08lx   cs  %08lx   ds  %08lx\n\n", regs->eip, regs->eflags, regs->cs, regs->ds);
+
+  if (regs->interrupt == EXCEPTION_PAGE_FAULT)
+  {
+    printf("  invalid address %08lx\n\n", i686_Paging_GetFaultAddress());
+  }
 
   cprintf(COLOR_MUTED, "The system has been halted. Restart the computer to continue.\n");
   CONSOLE_ShowCursor(false);
@@ -88,6 +114,22 @@ void __attribute__((cdecl)) i686_ISR_Handler(Registers *regs)
   {
     UnhandledException(regs);
   }
+
+  // The interrupt was completely handled, so this is a good moment to stop the
+  // program if Ctrl+C was pressed
+  if (i686_ISR_IsFromUser(regs))
+  {
+    if (regs->interrupt == TIMER_INTERRUPT)
+    {
+      THREAD_Preempt(); // the desktop has to work while the program runs
+    }
+    PROCESS_StopIfRequested();
+  }
+}
+
+bool i686_ISR_IsFromUser(const Registers *regs)
+{
+  return (regs->cs & 3) == 3;
 }
 
 void i686_ISR_RegisterHandler(int interrupt, ISRHandler handler)

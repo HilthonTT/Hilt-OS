@@ -74,6 +74,10 @@ void i686_IRQ_RegisterHandler(int irq, IRQHandler handler)
 
   if (g_Driver != NULL)
   {
+    if (irq >= 8)
+    {
+      g_Driver->Unmask(IRQ_CASCADE);
+    }
     g_Driver->Unmask(irq);
   }
 }

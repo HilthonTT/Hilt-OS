@@ -6,6 +6,10 @@ void __attribute__((cdecl)) i686_outb(uint16_t port, uint8_t value);
 void __attribute__((cdecl)) i686_outw(uint16_t port, uint16_t value);
 uint8_t __attribute__((cdecl)) i686_inb(uint16_t port);
 
+// Transfer many 16-bit values
+void __attribute__((cdecl)) i686_ReadWords(uint16_t port, void *data, uint32_t count);
+void __attribute__((cdecl)) i686_WriteWords(uint16_t port, const void *data, uint32_t count);
+
 // Gives slow devices some time to process the previous command
 void i686_iowait(void);
 

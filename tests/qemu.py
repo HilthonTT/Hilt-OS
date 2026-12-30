@@ -19,6 +19,9 @@ KEY_DELAY = 0.005  # seconds
 PROMPT_START = "hilt:"
 PROMPT = "$ "
 
+# from left to right
+DOCK = ["terminal", "files", "notes", "calculator", "tetris", "settings", "power"]
+
 # QEMU names of the keys which aren't letters or digits
 KEY_NAMES = {
     " ": "spc", "\n": "ret", "\b": "backspace", "\t": "tab", ".": "dot", "/": "slash", "-": "minus",
@@ -27,8 +30,13 @@ KEY_NAMES = {
 SHIFTED_KEYS = dict(zip('!@#$%^&*()_+:"<>?|', "1234567890-=;',./\\"))
 
 
+def dock_position(name):
+    return 338 + 58 * DOCK.index(name), 722
+
+
 class Qemu:
     def __init__(self, medium="floppy", options=()):
+        """The medium can also be the path of a disk image, which will be modified."""
         self._directory = tempfile.TemporaryDirectory(prefix="hilt-")
         directory = Path(self._directory.name)
         self._serial = directory / "serial.txt"
@@ -39,7 +47,7 @@ class Qemu:
             ["qemu-system-i386", "-display", "none", "-no-reboot",
              "-serial", f"file:{self._serial}",
              "-qmp", f"unix:{directory}/qmp,server=on,wait=off",
-             *BOOT_MEDIA[medium], *options],
+             *(BOOT_MEDIA.get(medium) or ["-drive", f"file={medium},format=raw", "-boot", "c"]), *options],
             stdin=subprocess.DEVNULL)
         try:
             self._connect(directory / "qmp")
@@ -103,6 +111,54 @@ class Qemu:
                 self.press("shift", KEY_NAMES.get(char, char), delay=delay)
             else:
                 self.press(KEY_NAMES.get(char, char), delay=delay)
+
+    def move_mouse(self, x, y):
+        """Moves the mouse to a position on the screen."""
+        # the mouse only knows relative movements, so go to the corner first
+        self.move_mouse_by(-1200, -1200)
+        self.move_mouse_by(x, y)
+        time.sleep(0.05)
+
+    def move_mouse_by(self, x, y):
+        while x or y:
+            step_x, step_y = (max(min(value, 100), -100) for value in (x, y))
+            self._send_movement(step_x, step_y)
+            x, y = x - step_x, y - step_y
+
+    def _send_movement(self, x, y):
+        self.command("input-send-event", events=[
+            {"type": "rel", "data": {"axis": axis, "value": value}} for axis, value in (("x", x), ("y", y))])
+        time.sleep(0.005)
+
+    def hold_button(self, is_down):
+        self.command("input-send-event", events=[{"type": "btn", "data": {"down": is_down, "button": "left"}}])
+        time.sleep(0.05)
+
+    def click(self, x, y):
+        self.move_mouse(x, y)
+        self.hold_button(True)
+        self.hold_button(False)
+
+    def click_dock(self, name):
+        """Clicks on an icon of the dock, at the bottom of the desktop."""
+        self.click(*dock_position(name))
+
+    def read_pixel(self, x, y):
+        """Color of a pixel, as 3 bytes."""
+        path = Path(self._directory.name) / "pixel.ppm"
+        self.screenshot(path)
+        image = path.read_bytes()
+        width = int(image.split()[1])
+        offset = len(image) - width * int(image.split()[2]) * 3 + (y * width + x) * 3
+        return image[offset:offset + 3]
+
+    def wait_for_pixel(self, x, y, color, timeout=20):
+        """Waits until a pixel has a color, which is 0xRRGGBB."""
+        deadline = time.monotonic() + timeout
+        while (actual := self.read_pixel(x, y)) != color.to_bytes(3, "big"):
+            if time.monotonic() > deadline:
+                raise AssertionError(f"the pixel at {x}, {y} is {actual.hex()} instead of {color:06x}")
+            time.sleep(0.05)
 
     def output(self):
         """Everything received from the serial port."""

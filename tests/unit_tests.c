@@ -2,8 +2,10 @@
 // on the host.
 
 #include <core/format.h>
+#include <drivers/ata.h>
 #include <fs/filesystem.h>
 #include <mm/heap.h>
+#include <process/elf.h>
 #include <shell/calculator.h>
 
 #include <limits.h>
@@ -23,6 +25,31 @@ static int g_Failures = 0;
       g_Failures++;                                                     \
     }                                                                   \
   } while (0)
+
+// There are no disks on the host: the driver is tested in QEMU
+bool ATA_FindPartition(const char label[ATA_LABEL_SIZE], ATA_Partition *partitionOut)
+{
+  (void)label, (void)partitionOut;
+  return false;
+}
+
+bool ATA_Read(const ATA_Partition *partition, uint32_t lba, uint32_t count, void *dataOut)
+{
+  (void)partition, (void)lba, (void)count, (void)dataOut;
+  return false;
+}
+
+bool ATA_Write(const ATA_Partition *partition, uint32_t lba, uint32_t count, const void *data)
+{
+  (void)partition, (void)lba, (void)count, (void)data;
+  return false;
+}
+
+bool ATA_Flush(const ATA_Partition *partition)
+{
+  (void)partition;
+  return false;
+}
 
 typedef struct
 {
@@ -358,9 +385,73 @@ static void TestFatWrites(const char *imagePath)
   free(image.Data);
 }
 
+// ---- Executable files ----
+
+#define ELF_BEGIN 0x40000000u
+#define ELF_END 0x403E0000u
+
+static void CheckSegments(const ELF_Program *program, uint32_t fileSize)
+{
+  CHECK(program->SegmentCount > 0 && program->SegmentCount <= ELF_MAX_SEGMENTS);
+  for (uint32_t i = 0; i < program->SegmentCount; i++)
+  {
+    const ELF_Segment *segment = &program->Segments[i];
+    CHECK((uint64_t)segment->FileOffset + segment->FileSize <= fileSize);
+    CHECK(segment->FileSize <= segment->MemorySize);
+    CHECK(segment->Address >= ELF_BEGIN && segment->Address % 4096 == 0);
+    CHECK((uint64_t)segment->Address + segment->MemorySize <= program->End && program->End <= ELF_END);
+  }
+}
+
+// Changes random bytes of a program: whatever happens, the parser can only accept
+// segments which are safe to load
+static void TestPrograms(const char *path)
+{
+  static uint8_t original[65536], modified[65536];
+  ELF_Program program;
+
+  FILE *file = fopen(path, "rb");
+  CHECK(file != NULL);
+  uint32_t size = fread(original, 1, sizeof(original), file);
+  fclose(file);
+
+  CHECK(ELF_Parse(original, size, ELF_BEGIN, ELF_END, &program));
+  CheckSegments(&program, size);
+  CHECK(program.Entry >= ELF_BEGIN && program.Entry < program.End);
+  CHECK(!program.Segments[0].Writable);
+
+  srand(1);
+  int accepted = 0;
+  for (int i = 0; i < 300000; i++)
+  {
+    memcpy(modified, original, 256); // the headers
+    for (int changes = 1 + rand() % 4; changes > 0; changes--)
+    {
+      modified[rand() % 148] = (rand() % 2) ? rand() : 0xFF;
+    }
+    uint32_t newSize = (rand() % 4 == 0) ? (uint32_t)rand() % 256 : size;
+
+    // a buffer of the exact size, so the sanitizer finds reads after its end
+    uint8_t *data = malloc(newSize + 1);
+    memcpy(data + 1, (newSize < 256) ? modified : original, newSize);
+    memcpy(data + 1, modified, (newSize < 256) ? newSize : 256);
+    if (ELF_Parse(data + 1, newSize, ELF_BEGIN, ELF_END, &program))
+    {
+      CheckSegments(&program, newSize);
+      accepted++;
+    }
+    free(data);
+  }
+  CHECK(accepted > 0); // otherwise this tests nothing
+}
+
 int main(int argc, char **argv)
 {
-  if (argc > 1)
+  if (argc > 2 && strcmp(argv[1], "elf") == 0)
+  {
+    TestPrograms(argv[2]);
+  }
+  else if (argc > 1)
   {
     TestFatWrites(argv[1]);
   }

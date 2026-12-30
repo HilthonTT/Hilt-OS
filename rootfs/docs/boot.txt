@@ -5,5 +5,7 @@ How Hilt OS boots
 2. Stage 1 loads stage 2, which switches the CPU to 32-bit protected mode.
 3. Stage 2 asks the BIOS for a memory map, reads kernel.bin and initrd.img from
    the FAT file system and switches to a graphics mode.
-4. The kernel sets up the heap, the console, interrupts and drivers, mounts the
-   ramdisk and starts the shell.
+4. The kernel sets up the heap, the console, interrupts, memory protection and
+   drivers. Then it mounts the hard disk, or the ramdisk when starting from a
+   floppy.
+5. The shell starts.

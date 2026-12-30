@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 typedef struct
@@ -16,3 +17,6 @@ typedef void (*ISRHandler)(Registers *regs);
 
 void i686_ISR_Initialize(void);
 void i686_ISR_RegisterHandler(int interrupt, ISRHandler handler);
+
+// Did the interrupt occur while running a program?
+bool i686_ISR_IsFromUser(const Registers *regs);

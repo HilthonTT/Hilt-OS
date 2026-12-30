@@ -26,6 +26,28 @@ i686_inb:
     in al, dx
     ret
 
+; void i686_ReadWords(uint16_t port, void *data, uint32_t count);
+global i686_ReadWords
+i686_ReadWords:
+    push edi
+    mov edx, [esp + 8]
+    mov edi, [esp + 12]
+    mov ecx, [esp + 16]
+    rep insw
+    pop edi
+    ret
+
+; void i686_WriteWords(uint16_t port, const void *data, uint32_t count);
+global i686_WriteWords
+i686_WriteWords:
+    push esi
+    mov edx, [esp + 8]
+    mov esi, [esp + 12]
+    mov ecx, [esp + 16]
+    rep outsw
+    pop esi
+    ret
+
 ; void i686_Panic(void);
 global i686_Panic
 i686_Panic:

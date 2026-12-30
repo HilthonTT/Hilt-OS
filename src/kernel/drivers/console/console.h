@@ -24,15 +24,12 @@ typedef enum
 #define CONSOLE_COLOR(foreground, background) ((foreground) | ((background) << 4))
 #define CONSOLE_DEFAULT_COLOR CONSOLE_COLOR(COLOR_TEXT, COLOR_BACKGROUND)
 
-// The first lines are reserved for the status bar: only CONSOLE_SetCell can
-// change them
-#define CONSOLE_HEADER_HEIGHT 1
-
 typedef struct
 {
   const char *Name;
   int Width; // in characters
   int Height;
+  int HeaderHeight; // lines at the top for the status bar: only SetCell changes them
   void (*DrawCell)(int x, int y, char c, uint8_t color);
 
   // Drawing the cell again must erase the cursor, unless it is drawn by the hardware
@@ -44,6 +41,14 @@ typedef struct
 bool CONSOLE_Initialize(const ConsoleDriver *driver);
 
 const ConsoleDriver *CONSOLE_GetDriver(void);
+int CONSOLE_GetHeaderHeight(void);
+
+// Uses another driver, which can't have more characters than the first one, and
+// clears the screen
+void CONSOLE_SetDriver(const ConsoleDriver *driver);
+
+// Goes back to the first driver, to be sure that messages can be seen
+void CONSOLE_RestoreDriver(void);
 
 void CONSOLE_Clear(void);
 void CONSOLE_PutChar(char c);
