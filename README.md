@@ -1,4 +1,4 @@
-# nanobyte-os
+# Hilt OS
 
 A small 32-bit x86 operating system: a two-stage bootloader written in assembly
 and C, and a kernel with its own drivers, memory allocator, file system and shell.
@@ -11,31 +11,36 @@ and continues from there. This is a learning project.
 
 | | |
 |---|---|
-| ![Snake](docs/images/snake.gif) | ![Graphics demo](docs/images/gradient.gif) |
-| ![Commands](docs/images/commands.png) | ![Kernel panic](docs/images/panic.png) |
+| ![Text editor](docs/images/editor.gif) | ![Snake](docs/images/snake.gif) |
+| ![Graphics demo](docs/images/gradient.gif) | ![Commands](docs/images/commands.png) |
+| ![Help](docs/images/help.png) | ![Kernel panic](docs/images/panic.png) |
 
 ## Features
 
 - **Boots from a floppy or a hard disk**, from FAT12, FAT16 or FAT32
-- **Graphics**: a 1024x768 framebuffer console, which falls back to the
+- **Graphics**: a 1024x768 framebuffer console with a status bar and its
+  own [color theme](src/kernel/drivers/console/theme.c), which falls back to the
   [80x25 text mode](docs/images/text-mode.png) if the video card can't do it
 - **Interrupts**: GDT, IDT, exceptions with a register dump, and hardware
   interrupts through the 8259 PIC
 - **Drivers**: PS/2 keyboard, timer (PIT), real time clock and serial port
 - **Memory**: BIOS memory map and a heap (`kmalloc` / `kfree`)
-- **Files**: a read-only FAT ramdisk, with the contents of [`rootfs/`](rootfs)
-- **Shell** with line editing, history (up and down) and these commands:
+- **Files**: a FAT ramdisk with the contents of [`rootfs/`](rootfs). Files can be
+  created, edited and deleted, but the changes are lost when the computer is
+  turned off
+- **Shell** with line editing, history (up and down), completion of commands and
+  file names (Tab), and saving the output to a file (`>` and `>>`)
 
-| Command | |
+| Commands | |
 |---|---|
-| `help` | Show the list of commands |
-| `ls`, `cd`, `pwd`, `cat`, `hexdump` | Explore the files |
-| `sysinfo`, `meminfo`, `date`, `uptime` | Show information about the system |
-| `echo`, `clear` | |
-| `snake` | Play a game |
-| `gradient` | Graphics demo |
+| `ls`, `tree`, `cd`, `pwd`, `cat`, `hexdump` | Explore the files |
+| `edit` | Full screen text editor |
+| `touch`, `mkdir`, `cp`, `mv`, `rm` | Change the files |
+| `echo`, `calc`, `date`, `history`, `clear`, `help` | Tools |
+| `sysinfo`, `meminfo`, `uptime` | Show information about the system |
 | `crash` | Divide by zero, to see a kernel panic |
 | `reboot`, `shutdown` | `shutdown` only works in virtual machines, because there is no ACPI driver |
+| `snake`, `gradient` | A game and a graphics demo |
 
 Everything runs in kernel mode: there are no processes, system calls or paging.
 
@@ -95,7 +100,8 @@ gdb build/kernel.elf -ex "target remote :1234" -ex "hbreak KernelMain" -ex conti
 make test
 ```
 
-This runs unit tests on the host, compares our FAT driver with `mtools`, and
+This runs unit tests on the host, compares our FAT driver with `mtools` and
+`fsck.fat`, and
 boots both images in QEMU, where it presses keys and checks the output.
 `python3 scripts/capture.py` updates the pictures in this file (it needs `ffmpeg`).
 
@@ -139,8 +145,8 @@ boots both images in QEMU, where it presses keys and checks the output.
 │   │   │   └── console/    # text console, framebuffer and VGA text mode
 │   │   ├── mm/             # memory map and heap
 │   │   ├── fs/             # ramdisk and paths
-│   │   ├── shell/          # command line and commands
-│   │   └── apps/           # snake and the graphics demo
+│   │   ├── shell/          # status bar, command line and commands
+│   │   └── apps/           # text editor, snake and the graphics demo
 │   └── libs/               # shared by the bootloader, the kernel and the tools
 │       ├── boot/           # what the bootloader tells the kernel
 │       ├── core/           # strings, memory, printf formatting

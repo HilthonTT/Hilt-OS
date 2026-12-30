@@ -111,7 +111,7 @@ def capture_shell():
             qemu.command("cont")
             qemu.wait_for_prompt()
             time.sleep(1.5)
-            for command in ("sysinfo", "ls", "cat readme.txt", "cd docs", "ls", "cat boot.txt", "date"):
+            for command in ("sysinfo", "ls", "cd docs", "cat boot.txt", "calc (1 + 2) * 0x10", "cd ..", "sysinfo > info.txt", "tree"):
                 type_slowly(qemu, command + "\n")
                 qemu.wait_for_prompt()
                 time.sleep(1)
@@ -126,13 +126,13 @@ def capture_screenshots():
         take_screenshot(qemu, "help")
 
         qemu.run("clear")
-        for command in ("sysinfo", "meminfo", "ls", "cat docs/boot.txt", "hexdump test.txt", "uptime"):
+        for command in ("sysinfo", "meminfo", "tree", "hexdump test.txt", "calc (1 + 2) * 0x10", "cat nothing"):
             qemu.run(command)
         take_screenshot(qemu, "commands")
 
         qemu.run("clear")
         qemu.type("crash\n")
-        qemu.wait_for("KERNEL PANIC!")
+        qemu.wait_for("The system has been halted")
         take_screenshot(qemu, "panic")
 
 
@@ -153,13 +153,38 @@ def capture_gradient():
             time.sleep(3)
 
 
+def capture_editor():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        qemu.run("clear")
+        with Recorder(qemu, "editor"):
+            time.sleep(0.5)
+            type_slowly(qemu, "edit notes.txt\n")
+            time.sleep(0.8)
+            type_slowly(qemu, "Things to do\n\n- write an operating system\n- play snake\n")
+            for _ in range(2):
+                qemu.press("up", delay=TYPING_DELAY)
+                time.sleep(0.2)
+            qemu.press("end", delay=TYPING_DELAY)
+            type_slowly(qemu, " (done)")
+            take_screenshot(qemu, "editor")
+            qemu.press("ctrl", "s")
+            time.sleep(1)
+            qemu.press("ctrl", "q")
+            qemu.wait_for_prompt()
+            time.sleep(0.4)
+            type_slowly(qemu, "cat notes.txt\n")
+            qemu.wait_for_prompt()
+            time.sleep(1.5)
+
+
 def find_tile(image, color):
     """Position, in snake tiles, of the first tile with a color; None if there isn't any."""
     header, data = image.split(b"\n255\n", 1)
     width = int(header.split()[1])
     for y in range(BOARD_ROWS):
         for x in range(BOARD_COLUMNS):
-            pixel = 3 * ((BOARD_Y + y * 16 + 8) * width + BOARD_X + x * 16 + 8)
+            pixel = 3 * ((BOARD_Y + y * TILE_HEIGHT + TILE_HEIGHT // 2) * width + BOARD_X + x * 16 + 8)
             if data[pixel:pixel + 3] == color:
                 return x, y
     return None
@@ -167,9 +192,10 @@ def find_tile(image, color):
 
 # where src/kernel/apps/snake.c draws the board on a 1024x768 screen, in pixels
 BOARD_COLUMNS, BOARD_ROWS = 36, 20
-BOARD_X, BOARD_Y = 28 * 8, 14 * 16
-HEAD_COLOR = bytes((0x55, 0xFF, 0x55))
-FOOD_COLOR = bytes((0xFF, 0x55, 0x55))
+BOARD_X, BOARD_Y = 224, 204
+TILE_HEIGHT = 18
+HEAD_COLOR = bytes((0xF0, 0xA9, 0x40))  # COLOR_ACCENT
+FOOD_COLOR = bytes((0xEF, 0x63, 0x51))  # COLOR_ERROR
 OPPOSITE = {"up": "down", "down": "up", "left": "right", "right": "left"}
 
 
@@ -209,7 +235,7 @@ def play_snake(qemu, duration):
 def capture_snake():
     with Qemu() as qemu:
         qemu.wait_for_prompt()
-        with Recorder(qemu, "snake", fps=12, width=640, colors=16, crop="640:416:192:176"):
+        with Recorder(qemu, "snake", fps=12, width=640, colors=16, crop="640:440:192:154"):
             type_slowly(qemu, "snake\n")
             play_snake(qemu, 15)
         take_screenshot(qemu, "snake")
@@ -221,6 +247,7 @@ CAPTURES = {
     "text_mode": capture_text_mode,
     "gradient": capture_gradient,
     "snake": capture_snake,
+    "editor": capture_editor,
 }
 
 
