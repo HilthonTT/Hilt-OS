@@ -63,6 +63,7 @@ typedef enum
   FAT_ERROR_READ_ONLY,
   FAT_ERROR_IO,
   FAT_ERROR_INSIDE_ITSELF,
+  FAT_ERROR_NO_MEMORY, // only for the callers
 } FAT_Status;
 
 typedef struct

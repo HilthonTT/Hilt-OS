@@ -19,6 +19,7 @@
 #define SCANCODE_LEFT_SHIFT 0x2A
 #define SCANCODE_RIGHT_SHIFT 0x36
 #define SCANCODE_CAPS_LOCK 0x3A
+#define SCANCODE_F2 0x3C
 #define SCANCODE_ALT 0x38
 #define SCANCODE_LEFT_SUPER 0x5B  // these are extended
 #define SCANCODE_RIGHT_SUPER 0x5C
@@ -190,6 +191,10 @@ static int KEYBOARD_TranslateExtended(uint8_t scancode)
 
 static int KEYBOARD_Translate(uint8_t scancode)
 {
+  if (scancode == SCANCODE_F2)
+  {
+    return KEY_F2;
+  }
   if (scancode >= SIZE(g_Keymap) - 1)
   {
     return KEY_NONE;

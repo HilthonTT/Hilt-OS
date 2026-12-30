@@ -139,6 +139,11 @@ class Qemu:
         self.hold_button(True, button)
         self.hold_button(False, button)
 
+    def double_click(self, x, y):
+        self.click(x, y)
+        self.hold_button(True)
+        self.hold_button(False)
+
     def click_taskbar(self, name):
         """Clicks on an icon of the taskbar, at the bottom of the desktop."""
         self.click(*taskbar_position(name))

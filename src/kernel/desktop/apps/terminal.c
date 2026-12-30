@@ -112,7 +112,10 @@ static void Draw(Window *window, Rect content)
 static void OnKey(Window *window, int key)
 {
   (void)window;
-  KEYBOARD_SendToConsole(key);
+  if (key < KEY_PRINT_SCREEN) // the others are only for the desktop
+  {
+    KEYBOARD_SendToConsole(key);
+  }
 }
 
 // ---- The driver ----

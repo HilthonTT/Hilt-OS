@@ -23,6 +23,7 @@ typedef enum
 
   // Only for the desktop: the console never gets them
   KEY_PRINT_SCREEN,
+  KEY_F2,
   KEY_SUPER,            // pressed and released, without any other key
   KEY_COMMAND_RELEASED, // Alt or Super, after using it with another key
 } Key;

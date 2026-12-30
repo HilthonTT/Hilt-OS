@@ -558,6 +558,11 @@ def test_basic():
         qemu.wait_for_prompt()
 
 
+def get_file_position(index):
+    """Center of an icon in Files, when it is in the middle of the screen."""
+    return 427 + 41 + index % 5 * 108 + 54, 166 + 62 + index // 5 * 100 + 30
+
+
 def test_desktop():
     with tempfile.TemporaryDirectory() as directory:
         disk = Path(directory) / "disk.raw"
@@ -577,8 +582,8 @@ def test_desktop():
 
             # Files opens directories and programs: bin, and its first file
             qemu.click_taskbar("files")
-            qemu.click(427 + 33 + 108 + 54, 166 + 62 + 30)
-            qemu.click(427 + 33 + 54, 166 + 62 + 30)
+            qemu.double_click(*get_file_position(1))
+            qemu.double_click(*get_file_position(0))
             check_contains(qemu.wait_for("\n"), "/bin/")
             qemu.press("ctrl", "c")
 
@@ -765,6 +770,122 @@ def test_saved_images():
             check_equal(struct.unpack("<ii", image[18:26]), size)
             offset = 54 + (size[1] - 1 - position[1]) * size[0] * 3 + position[0] * 3
             check_equal(int.from_bytes(image[offset:offset + 3], "little"), color)
+
+
+def test_file_manager():
+    """Everything that Files can do. The terminal and fsck.fat check the result."""
+    with tempfile.TemporaryDirectory() as directory:
+        disk = Path(directory) / "disk.raw"
+        shutil.copy(BUILD_DIR / "main_disk.raw", disk)
+
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+
+            def check(command, expected):
+                qemu.click_taskbar("terminal")
+                check_equal(qemu.run(command), expected)
+                qemu.wait_for_prompt()
+                qemu.click_taskbar("files")
+
+            def list_files(path):
+                qemu.click_taskbar("terminal")
+                names = [line.split()[0] for line in qemu.run(f"ls {path}").splitlines()]
+                qemu.wait_for_prompt()
+                qemu.click_taskbar("files")
+                return names
+
+            def click_menu(position, y):
+                """The y is relative to the mouse, where the menu opens."""
+                qemu.click(*position, "right")
+                time.sleep(0.1)
+                qemu.click(position[0] + 60, position[1] + y)
+                time.sleep(0.1)
+
+            empty = 1000, 600
+            qemu.click_taskbar("files")
+            before = list_files("/")
+
+            # a new folder, whose name can be written
+            click_menu(empty, 20)
+            qemu.type("Work\n")
+            assert "work/" in list_files("/")
+            qemu.type("\n")  # it's selected: open it
+
+            # a file, with the button at the top: the menu is under it
+            qemu.click(1050 - 35, 126 + 40 + 31)
+            time.sleep(0.1)
+            qemu.click(1040, 126 + 40 + 52 + 5 + 48)
+            qemu.type("a\n")  # the extension stays
+            assert list_files("/work") == ["a.txt"]
+
+            # a wrong name can be corrected, and cancelled
+            qemu.press("f2")
+            qemu.type("a*b\n")
+            for _ in range(3):
+                qemu.press("backspace")
+            qemu.type("b\n")
+            assert list_files("/work") == ["b.txt"]
+            qemu.press("f2")
+            qemu.type("other")
+            qemu.press("esc")
+            assert list_files("/work") == ["b.txt"]
+
+            # copies have another name, and nothing is replaced
+            qemu.click_taskbar("terminal")
+            qemu.run("echo contents > /work/b.txt")
+            qemu.wait_for_prompt()
+            qemu.click_taskbar("files")
+            time.sleep(1.2)  # it notices the change
+            qemu.press("ctrl", "c")
+            qemu.press("ctrl", "v")
+            qemu.press("ctrl", "v")
+            check("cat /work/b2.txt /work/b3.txt", "contents\ncontents\n")
+
+            # copy the folder, with everything; it can't be copied into itself
+            qemu.press("backspace")
+            qemu.press("ctrl", "c")
+            qemu.press("ctrl", "v")
+            assert list_files("/work2") == ["b.txt", "b2.txt", "b3.txt"]
+            qemu.type("w\n")  # the next one with this letter is work
+            qemu.press("ctrl", "v")
+            assert list_files("/work") == ["b.txt", "b2.txt", "b3.txt"]
+
+            # move a file to another folder, with the menu
+            click_menu(get_file_position(0), 5 + 32 + 9 + 16)  # cut b.txt
+            qemu.press("backspace")
+            qemu.type("d\n")  # docs
+            qemu.press("ctrl", "v")
+            check("cat /docs/b.txt", "contents\n")
+            assert list_files("/work") == ["b2.txt", "b3.txt"]
+
+            # deleting asks before
+            qemu.press("delete")
+            time.sleep(0.1)
+            qemu.press("esc")
+            check("cat /docs/b.txt", "contents\n")
+            qemu.press("delete")
+            time.sleep(0.1)
+            qemu.press("ret")
+            check("cat /docs/b.txt", "/docs/b.txt: no such file or directory\n")
+
+            # and folders are deleted with their files
+            qemu.press("backspace")
+            for _ in range(2):
+                qemu.type("w")
+                qemu.press("delete")
+                time.sleep(0.1)
+                qemu.click(440 + 400 - 22 - 55, 297 + 158 - 22 - 18)
+            check_equal(list_files("/"), before)
+
+            # the keys of the desktop don't arrive at the terminal
+            qemu.click_taskbar("terminal")
+            qemu.press("f2")
+            check_equal(qemu.run("echo fine"), "fine\n")
+
+        partition = Path(directory) / "data.img"
+        partition.write_bytes(disk.read_bytes()[(2048 + 16384) * 512:])
+        fsck = subprocess.run(["fsck.fat", "-n", partition], capture_output=True, text=True)
+        assert fsck.returncode == 0, fsck.stdout
 
 
 def test_desktop_multitasking():

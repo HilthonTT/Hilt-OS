@@ -151,6 +151,8 @@ const char *FS_GetErrorMessage(FAT_Status status)
     return "input/output error";
   case FAT_ERROR_INSIDE_ITSELF:
     return "a directory can't be inside itself";
+  case FAT_ERROR_NO_MEMORY:
+    return "not enough memory";
   }
   return "unknown error";
 }
