@@ -1,6 +1,5 @@
 #include "idt.h"
 #include <stdint.h>
-#include <util/binary.h>
 
 typedef struct
 {
@@ -17,9 +16,9 @@ typedef struct
   IDTEntry *Ptr;
 } __attribute__((packed)) IDTDescriptor;
 
-IDTEntry g_IDT[256];
+static IDTEntry g_IDT[IDT_ENTRY_COUNT];
 
-IDTDescriptor g_IDTDescriptor = {sizeof(g_IDT) - 1, g_IDT};
+static IDTDescriptor g_IDTDescriptor = {sizeof(g_IDT) - 1, g_IDT};
 
 void __attribute__((cdecl)) i686_IDT_Load(IDTDescriptor *idtDescriptor);
 
@@ -34,15 +33,15 @@ void i686_IDT_SetGate(int interrupt, void *base, uint16_t segmentDescriptor, uin
 
 void i686_IDT_EnableGate(int interrupt)
 {
-  FLAG_SET(g_IDT[interrupt].Flags, IDT_FLAG_PRESENT);
+  g_IDT[interrupt].Flags |= IDT_FLAG_PRESENT;
 }
 
 void i686_IDT_DisableGate(int interrupt)
 {
-  FLAG_UNSET(g_IDT[interrupt].Flags, IDT_FLAG_PRESENT);
+  g_IDT[interrupt].Flags &= ~IDT_FLAG_PRESENT;
 }
 
-void i686_IDT_Initialize()
+void i686_IDT_Initialize(void)
 {
   i686_IDT_Load(&g_IDTDescriptor);
 }

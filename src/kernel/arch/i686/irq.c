@@ -1,19 +1,23 @@
-#include <stddef.h>
-#include <stdio.h>
-
-#include <util/arrays.h>
 #include "irq.h"
 #include "i8259.h"
 #include "io.h"
+#include <core/arrays.h>
+#include <stddef.h>
+#include <stdio.h>
 
 #define PIC_REMAP_OFFSET 0x20
 
-IRQHandler g_IRQHandlers[16];
+static IRQHandler g_IRQHandlers[IRQ_COUNT];
 static const PICDriver *g_Driver = NULL;
 
-void i686_IRQ_Handler(Registers *regs)
+static void i686_IRQ_Handler(Registers *regs)
 {
   int irq = regs->interrupt - PIC_REMAP_OFFSET;
+
+  if (g_Driver->IsSpurious(irq))
+  {
+    return;
+  }
 
   if (g_IRQHandlers[irq] != NULL)
   {
@@ -29,13 +33,13 @@ void i686_IRQ_Handler(Registers *regs)
   g_Driver->SendEndOfInterrupt(irq);
 }
 
-void i686_IRQ_Initialize()
+void i686_IRQ_Initialize(void)
 {
   const PICDriver *drivers[] = {
       i8259_GetDriver(),
   };
 
-  for (size_t i = 0; i < SIZE(drivers); i++)
+  for (size_t i = 0; i < SIZE(drivers) && g_Driver == NULL; i++)
   {
     if (drivers[i]->Probe())
     {
@@ -45,28 +49,31 @@ void i686_IRQ_Initialize()
 
   if (g_Driver == NULL)
   {
-    printf("Warning: No PIC found!");
+    printf("Warning: No PIC found!\n");
     return;
   }
 
-  printf("Found %s PIC.\n", g_Driver->Name);
+  printf("Found %s.\n", g_Driver->Name);
 
+  // this leaves all the IRQ lines disabled
   g_Driver->Initialize(PIC_REMAP_OFFSET, PIC_REMAP_OFFSET + 8, false);
 
   // register ISR handlers for each of the 16 irq lines
-  for (int i = 0; i < 16; i++)
+  for (int i = 0; i < IRQ_COUNT; i++)
   {
     i686_ISR_RegisterHandler(PIC_REMAP_OFFSET + i, i686_IRQ_Handler);
   }
 
   // enable interrupts
   i686_EnableInterrupts();
-
-  // g_Driver->Unmask(0);
-  // g_Driver->Unmask(1);
 }
 
 void i686_IRQ_RegisterHandler(int irq, IRQHandler handler)
 {
   g_IRQHandlers[irq] = handler;
+
+  if (g_Driver != NULL)
+  {
+    g_Driver->Unmask(irq);
+  }
 }

@@ -2,11 +2,11 @@
 #include <stdint.h>
 
 // Helper macros
-#define GDT_LIMIT_LOW(limit) (limit & 0xFFFF)
-#define GDT_BASE_LOW(base) (base & 0xFFFF)
-#define GDT_BASE_MIDDLE(base) ((base >> 16) & 0xFF)
-#define GDT_FLAGS_LIMIT_HI(limit, flags) (((limit >> 16) & 0xFF) | (flags & 0xF0))
-#define GDT_BASE_HIGH(base) ((base >> 24) & 0xFF)
+#define GDT_LIMIT_LOW(limit) ((limit) & 0xFFFF)
+#define GDT_BASE_LOW(base) ((base) & 0xFFFF)
+#define GDT_BASE_MIDDLE(base) (((base) >> 16) & 0xFF)
+#define GDT_FLAGS_LIMIT_HI(limit, flags) ((((limit) >> 16) & 0x0F) | ((flags) & 0xF0))
+#define GDT_BASE_HIGH(base) (((base) >> 24) & 0xFF)
 
 #define GDT_ENTRY(base, limit, access, flags) { \
     GDT_LIMIT_LOW(limit),                       \
@@ -66,7 +66,7 @@ typedef enum
   GDT_FLAG_GRANULARITY_4K = 0x80,
 } GDT_FLAGS;
 
-GDTEntry g_GDT[] = {
+static GDTEntry g_GDT[] = {
     // NULL descriptor
     GDT_ENTRY(0, 0, 0, 0),
 
@@ -83,11 +83,11 @@ GDTEntry g_GDT[] = {
               GDT_FLAG_32BIT | GDT_FLAG_GRANULARITY_4K),
 };
 
-GDTDescriptor g_GDTDescriptor = {sizeof(g_GDT) - 1, g_GDT};
+static GDTDescriptor g_GDTDescriptor = {sizeof(g_GDT) - 1, g_GDT};
 
 void __attribute__((cdecl)) i686_GDT_Load(GDTDescriptor *descriptor, uint16_t codeSegment, uint16_t dataSegment);
 
-void i686_GDT_Initialize()
+void i686_GDT_Initialize(void)
 {
   i686_GDT_Load(&g_GDTDescriptor, i686_GDT_CODE_SEGMENT, i686_GDT_DATA_SEGMENT);
 }

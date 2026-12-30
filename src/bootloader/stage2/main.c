@@ -1,6 +1,7 @@
 #include "disk.h"
 #include "memdetect.h"
 #include "stdio.h"
+#include "video.h"
 #include <boot/bootparams.h>
 #include <fat/fat.h>
 
@@ -77,6 +78,9 @@ void __attribute__((cdecl)) Stage2Main(uint32_t bootDrive, uint32_t partitionLba
   g_BootParams.BootDrive = bootDrive;
   g_BootParams.RamdiskAddress = RAMDISK_LOAD_ADDR;
   g_BootParams.RamdiskSize = g_File.Size;
+
+  // from here on, printf() can't be seen
+  VIDEO_Initialize(&g_BootParams.Framebuffer);
 
   KernelEntry kernelEntry = (KernelEntry)KERNEL_LOAD_ADDR;
   kernelEntry(&g_BootParams);

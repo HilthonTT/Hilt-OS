@@ -1,88 +1,91 @@
 #include "isr.h"
-#include "idt.h"
 #include "gdt.h"
+#include "idt.h"
 #include "io.h"
-#include <stdio.h>
+#include <core/arrays.h>
+#include <drivers/console/console.h>
 #include <stddef.h>
+#include <stdio.h>
 
-ISRHandler g_ISRHandlers[256];
+static ISRHandler g_ISRHandlers[IDT_ENTRY_COUNT];
 
-static const char *const g_Exceptions[] = {
-    "Divide by zero error",
-    "Debug",
-    "Non-maskable Interrupt",
-    "Breakpoint",
-    "Overflow",
-    "Bound Range Exceeded",
-    "Invalid Opcode",
-    "Device Not Available",
-    "Double Fault",
-    "Coprocessor Segment Overrun",
-    "Invalid TSS",
-    "Segment Not Present",
-    "Stack-Segment Fault",
-    "General Protection Fault",
-    "Page Fault",
-    "",
-    "x87 Floating-Point Exception",
-    "Alignment Check",
-    "Machine Check",
-    "SIMD Floating-Point Exception",
-    "Virtualization Exception",
-    "Control Protection Exception ",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "Hypervisor Injection Exception",
-    "VMM Communication Exception",
-    "Security Exception",
-    ""};
+// defined in isr.asm
+extern void *const i686_ISR_EntryPoints[IDT_ENTRY_COUNT];
 
-void i686_ISR_InitializeGates();
+static const char *const g_Exceptions[32] = {
+    [0] = "Divide by zero error",
+    [1] = "Debug",
+    [2] = "Non-maskable Interrupt",
+    [3] = "Breakpoint",
+    [4] = "Overflow",
+    [5] = "Bound Range Exceeded",
+    [6] = "Invalid Opcode",
+    [7] = "Device Not Available",
+    [8] = "Double Fault",
+    [9] = "Coprocessor Segment Overrun",
+    [10] = "Invalid TSS",
+    [11] = "Segment Not Present",
+    [12] = "Stack-Segment Fault",
+    [13] = "General Protection Fault",
+    [14] = "Page Fault",
+    [16] = "x87 Floating-Point Exception",
+    [17] = "Alignment Check",
+    [18] = "Machine Check",
+    [19] = "SIMD Floating-Point Exception",
+    [20] = "Virtualization Exception",
+    [21] = "Control Protection Exception",
+    [28] = "Hypervisor Injection Exception",
+    [29] = "VMM Communication Exception",
+    [30] = "Security Exception",
+};
 
-void i686_ISR_Initialize()
+void i686_ISR_Initialize(void)
 {
-  i686_ISR_InitializeGates();
-  for (int i = 0; i < 256; i++)
+  for (int i = 0; i < IDT_ENTRY_COUNT; i++)
   {
-    i686_IDT_EnableGate(i);
+    i686_IDT_SetGate(i, i686_ISR_EntryPoints[i], i686_GDT_CODE_SEGMENT,
+                     IDT_FLAG_PRESENT | IDT_FLAG_RING0 | IDT_FLAG_GATE_32BIT_INT);
   }
-
-  i686_IDT_DisableGate(0x80);
 }
 
+static void __attribute__((noreturn)) UnhandledException(const Registers *regs)
+{
+  const char *name = g_Exceptions[regs->interrupt];
+
+  // The CPU doesn't push esp and ss, because the kernel always runs in ring 0.
+  // Before the interrupt, the stack ended where they would have been.
+  uint32_t esp = (uint32_t)&regs->esp;
+
+  CONSOLE_SetColor(CONSOLE_COLOR(COLOR_WHITE, COLOR_RED));
+  printf("\nUnhandled exception %u: %s\n", (unsigned)regs->interrupt, name ? name : "Reserved");
+
+  printf("  eax=%08lx  ebx=%08lx  ecx=%08lx  edx=%08lx\n", regs->eax, regs->ebx, regs->ecx, regs->edx);
+  printf("  esi=%08lx  edi=%08lx  ebp=%08lx  esp=%08lx\n", regs->esi, regs->edi, regs->ebp, (unsigned long)esp);
+  printf("  eip=%08lx  eflags=%08lx  cs=%04lx  ds=%04lx  errorcode=%lx\n",
+         regs->eip, regs->eflags, regs->cs, regs->ds, regs->error);
+
+  printf("KERNEL PANIC!\n");
+  i686_Panic();
+}
+
+// called from isr.asm
 void __attribute__((cdecl)) i686_ISR_Handler(Registers *regs)
 {
   if (g_ISRHandlers[regs->interrupt] != NULL)
   {
     g_ISRHandlers[regs->interrupt](regs);
   }
-  else if (regs->interrupt >= 32)
+  else if (regs->interrupt >= SIZE(g_Exceptions))
   {
-    printf("Unhandled interrupt %d!\n", regs->interrupt);
+    printf("Unhandled interrupt %u!\n", (unsigned)regs->interrupt);
   }
   else
   {
-    printf("Unhandled exception %d %s\n", regs->interrupt, g_Exceptions[regs->interrupt]);
-
-    printf("  eax=%x  ebx=%x  ecx=%x  edx=%x  esi=%x  edi=%x\n",
-           regs->eax, regs->ebx, regs->ecx, regs->edx, regs->esi, regs->edi);
-
-    printf("  esp=%x  ebp=%x  eip=%x  eflags=%x  cs=%x  ds=%x  ss=%x\n",
-           regs->esp, regs->ebp, regs->eip, regs->eflags, regs->cs, regs->ds, regs->ss);
-
-    printf("  interrupt=%x  errorcode=%x\n", regs->interrupt, regs->error);
-
-    printf("KERNEL PANIC!\n");
-    i686_Panic();
+    UnhandledException(regs);
   }
 }
 
 void i686_ISR_RegisterHandler(int interrupt, ISRHandler handler)
 {
   g_ISRHandlers[interrupt] = handler;
-  i686_IDT_EnableGate(interrupt);
 }

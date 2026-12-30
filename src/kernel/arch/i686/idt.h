@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+#define IDT_ENTRY_COUNT 256
+
 typedef enum
 {
   IDT_FLAG_GATE_TASK = 0x5,
@@ -18,7 +20,7 @@ typedef enum
   IDT_FLAG_PRESENT = 0x80,
 } IDT_FLAGS;
 
-void i686_IDT_Initialize();
+void i686_IDT_Initialize(void);
 void i686_IDT_DisableGate(int interrupt);
 void i686_IDT_EnableGate(int interrupt);
 void i686_IDT_SetGate(int interrupt, void *base, uint16_t segmentDescriptor, uint8_t flags);

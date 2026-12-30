@@ -1,0 +1,47 @@
+#include "vga_text.h"
+#include <arch/i686/io.h>
+
+#define SCREEN_WIDTH 80
+#define SCREEN_HEIGHT 25
+
+#define VGA_INDEX_PORT 0x3D4
+#define VGA_DATA_PORT 0x3D5
+#define VGA_CURSOR_HIGH 0x0E
+#define VGA_CURSOR_LOW 0x0F
+
+static volatile uint16_t *const g_ScreenBuffer = (volatile uint16_t *)0xB8000;
+
+static void VGATEXT_DrawCell(int x, int y, char c, uint8_t color)
+{
+  g_ScreenBuffer[y * SCREEN_WIDTH + x] = (uint8_t)c | (color << 8);
+}
+
+static void VGATEXT_DrawCursor(int x, int y, uint8_t color)
+{
+  (void)color; // the hardware uses the color of the character
+  int pos = y * SCREEN_WIDTH + x;
+
+  i686_outb(VGA_INDEX_PORT, VGA_CURSOR_LOW);
+  i686_outb(VGA_DATA_PORT, pos & 0xFF);
+  i686_outb(VGA_INDEX_PORT, VGA_CURSOR_HIGH);
+  i686_outb(VGA_DATA_PORT, (pos >> 8) & 0xFF);
+}
+
+static void VGATEXT_HideCursor(void)
+{
+  VGATEXT_DrawCursor(0, SCREEN_HEIGHT, 0); // outside of the screen
+}
+
+static const ConsoleDriver g_Driver = {
+    .Name = "VGA text mode",
+    .Width = SCREEN_WIDTH,
+    .Height = SCREEN_HEIGHT,
+    .DrawCell = VGATEXT_DrawCell,
+    .DrawCursor = VGATEXT_DrawCursor,
+    .HideCursor = VGATEXT_HideCursor,
+};
+
+const ConsoleDriver *VGATEXT_GetDriver(void)
+{
+  return &g_Driver;
+}
