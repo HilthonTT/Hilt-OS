@@ -19,7 +19,7 @@ static void OnKey(Window *window, int key);
 Window g_PowerWindow = {
     .Title = "Power",
     .Frame = {0, 0, WIDTH, HEIGHT},
-    .IsPopup = true,
+    .Popup = POPUP_CENTER,
     .Draw = Draw,
     .OnClick = OnClick,
     .OnKey = OnKey,

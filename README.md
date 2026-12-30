@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.svg" width="112" alt="Logo of Hilt OS"></p>
+
 # Hilt OS
 
 A small 32-bit x86 operating system, written from scratch in C and assembly: a
@@ -13,18 +15,26 @@ and continues from there. This is a learning project.
 | | |
 |---|---|
 | ![Windows on the desktop](docs/images/desktop.png) | ![Terminal](docs/images/terminal.png) |
-| ![Settings, with the night wallpaper](docs/images/night.png) | ![Notes, with the forest wallpaper](docs/images/forest.png) |
+| ![Start menu](docs/images/start.png) | ![Searching in the start menu](docs/images/search.png) |
+| ![Tiled windows](docs/images/tiling.png) | ![Paint, with the light theme](docs/images/light.png) |
+| ![Tetris and Mines at the same time](docs/images/programs.png) | ![Kernel panic](docs/images/panic.png) |
 | ![Writing a BASIC program](docs/images/basic.gif) | ![Snake](docs/images/snake.gif) |
-| ![Launcher](docs/images/launcher.png) | ![Graphics demo](docs/images/gradient.gif) |
-| ![Several programs at the same time](docs/images/programs.png) | ![Kernel panic](docs/images/panic.png) |
+| ![Graphics demo](docs/images/gradient.gif) | |
 
 ## Features
 
-- **Desktop** with glass windows, a dock, a launcher, a clock and a calendar. Its
-  applications are a terminal, a file manager, notes, a picture viewer, a calculator and
-  the settings
-- **Wallpapers**: the landscapes are made by
-  [a program in this repository](tools/wallpaper/main.c), and any JPEG image can be used
+- **Desktop** in black, white and gray, with a taskbar, four workspaces, notifications and
+  a calendar. Its applications are a terminal, a file manager, notes, a picture viewer,
+  Paint, a system monitor, a calculator and the settings
+- **Start menu** which searches in applications, actions and files, calculates, and runs
+  commands
+- **Windows** can be snapped to the sides of the screen, tiled, and resized, with the mouse
+  or with [keyboard shortcuts](#keyboard-shortcuts)
+- **Themes**: black, graphite and light. The waves of the wallpaper are drawn by the kernel
+  in the same colors. The landscapes are made by
+  [a program in this repository](tools/wallpaper/main.c), and any JPEG or BMP image can be
+  used
+- **Screenshots** with the Print Screen key, saved as BMP files
 - **Programs** in user mode (ring 3), loaded from ELF files. Up to 16 run at the same time,
   with a fair share of the processor. Each one can only use its own memory: if it
   crashes, the others continue
@@ -48,6 +58,7 @@ and continues from there. This is a learning project.
 | `edit`, `open` | Edit a file in the terminal, or open it in a window |
 | `touch`, `mkdir`, `cp`, `mv`, `rm` | Change the files |
 | `echo`, `calc`, `date`, `history`, `clear`, `help` | Tools |
+| `notify`, `screenshot` | Show a notification on the desktop, and save an image of the screen |
 | `sysinfo`, `meminfo`, `uptime` | Show information about the system |
 | `ps`, `kill` | Show the programs which are running, and stop them. Ctrl+C stops the one in the foreground |
 | `crash` | Divide by zero in the kernel, to see a kernel panic |
@@ -58,10 +69,27 @@ and continues from there. This is a learning project.
 |---|---|
 | `basic` | BASIC interpreter: `basic` is interactive, `basic file.bas` runs a file |
 | `grep`, `sort`, `wc` | Work with text, from a file or a pipe |
-| `tetris`, `life` | Tetris, and Conway's Game of Life |
+| `tetris`, `mines`, `life` | Tetris, Minesweeper, and Conway's Game of Life |
 | `notes`, `calcpad` | The notes and the calculator of the desktop |
 | `fault` | Breaks the rules in different ways, to show the memory protection |
 | `hello` | A minimal example |
+
+### Keyboard shortcuts
+
+The Super (Windows) key does the same as Alt here. QEMU's window may not pass on all of
+them, if the system that it runs on uses them too.
+
+| | |
+|---|---|
+| Super, or Alt+Space | Start menu |
+| Alt+Tab | Next window |
+| Alt+Left, Alt+Right | Snap the window to half of the screen |
+| Alt+Up, Alt+Down | Maximize; restore or minimize |
+| Alt+T | Tile the windows of the workspace |
+| Alt+Q | Close the window |
+| Alt+1 to 4 | Go to a workspace |
+| Alt+Shift+1 to 4 | Move the window to a workspace |
+| Print Screen | Save a screenshot in `/shots` |
 
 ### Limitations
 
@@ -140,9 +168,9 @@ creates that image again, but keeps everything that you created or changed in it
 changed a file of the OS, your version stays; delete it to get the new one. Turn off the
 virtual machine before running `make`.
 
-To use your own wallpaper, copy a JPEG image (not a progressive one) to
+To use your own wallpaper, copy a JPEG (not a progressive one) or BMP image to
 `rootfs/pictures/`, run `make`, and choose it in Settings. Its name can have up to 8
-characters, plus `.jpg`.
+characters, plus `.jpg` or `.bmp`. Drawings made with Paint can be used too.
 
 Everything that is printed also goes to the serial port, which QEMU shows in the
 terminal. `scripts/run.sh` passes any other options to QEMU. For example, to debug
@@ -226,8 +254,8 @@ creates the same files locally.
 │   │   ├── fs/             # files, on the disk or in memory
 │   │   ├── shell/          # status bar, command line and commands
 │   │   ├── process/        # programs, system calls and threads
-│   │   ├── desktop/        # graphics, windows, dock, icons, JPEG decoder
-│   │   │   └── apps/       # terminal, files, pictures, settings, launcher
+│   │   ├── desktop/        # graphics, windows, taskbar, themes, icons, images
+│   │   │   └── apps/       # start menu, terminal, files, paint, monitor...
 │   │   ├── assets/         # fonts
 │   │   └── apps/           # text editor, snake and the graphics demo
 │   ├── programs/           # programs which run in user mode, and their library
@@ -271,4 +299,8 @@ The bootloader, the interrupt handling and the general structure come from the
 The fonts of the desktop are made from [Inter](https://rsms.me/inter) and
 [JetBrains Mono](https://www.jetbrains.com/mono), under the
 [SIL Open Font License](src/kernel/assets/LICENSE.txt). The look of the desktop is inspired
-by [justOS](https://github.com/justapps-it/justOS); no code or images were taken from it.
+by Linux desktops and Windows 11, and its features by other small systems, like
+[PatchworkOS](https://github.com/KaiNorberg/PatchworkOS),
+[SnowflakeOS](https://github.com/29jm/SnowflakeOS),
+[opuntiaOS](https://github.com/opuntiaOS-Project/opuntiaOS) and
+[justOS](https://github.com/justapps-it/justOS). No code or images were taken from them.

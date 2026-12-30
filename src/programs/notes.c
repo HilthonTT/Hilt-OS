@@ -6,10 +6,10 @@
 // when it is closed, so nothing is lost.
 
 #define WIDTH 568
-#define HEIGHT 448
+#define HEIGHT 470
 #define SIDEBAR_WIDTH 204
 #define TEXT_X 24
-#define TEXT_Y 6
+#define TEXT_Y 18
 #define LINE_HEIGHT 22
 #define FOOTER_HEIGHT 54
 #define MAX_NOTES 10
@@ -169,10 +169,10 @@ static void DrawNotes(void)
   Rect sidebar = GetSidebar(SIDEBAR_WIDTH, g_Height);
   for (int i = 0; i < g_NoteCount; i++)
   {
-    CONTROL_DrawSidebarItem(sidebar, i, SYMBOL_DOCUMENT, 0xFFF2A516, g_Notes[i].Name, strcmp(g_Notes[i].Name, GetTitle()) == 0);
+    CONTROL_DrawSidebarItem(sidebar, i, SYMBOL_DOCUMENT, g_Notes[i].Name, strcmp(g_Notes[i].Name, GetTitle()) == 0);
   }
   // after the last one
-  CONTROL_DrawSidebarItem(sidebar, g_NoteCount, SYMBOL_PLUS, 0xFF7C7E88, "New note", false);
+  CONTROL_DrawSidebarItem(sidebar, g_NoteCount, SYMBOL_PLUS, "New note", false);
 }
 
 // ---- Files ----
@@ -331,13 +331,18 @@ static bool HandleEvent(const WindowEvent *event)
     OnKey(event->Value);
     break;
   case EVENT_CLICK:
-    OnClick(event->X, event->Y);
+    if (event->Value == 0)
+    {
+      OnClick(event->X, event->Y);
+    }
     break;
   case EVENT_WHEEL:
     OnWheel(event->Value);
     break;
   case EVENT_OPEN:
     Open(event->Path);
+    break;
+  case EVENT_STYLE:
     break;
   case EVENT_CLOSE:
     return !Save(); // if it fails, stay open to show the error
@@ -352,7 +357,7 @@ int main(int argc, char **argv)
       .Width = WIDTH,
       .Height = HEIGHT,
       .SidebarWidth = SIDEBAR_WIDTH,
-      .CanMaximize = true,
+      .CanResize = true,
   };
   if (!CreateWindow(&options))
   {

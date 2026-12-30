@@ -13,10 +13,10 @@
 
 // Shows the files; clicking on them opens them
 
-#define WIDTH 800
-#define HEIGHT 480
+#define WIDTH 820
+#define HEIGHT 500
 #define SIDEBAR_WIDTH 196
-#define HEADER_HEIGHT 52
+#define HEADER_HEIGHT 62
 #define ITEM_WIDTH 108
 #define ITEM_HEIGHT 100
 #define MAX_ITEMS 256
@@ -25,13 +25,13 @@ static const struct
 {
   const char *Label, *Path;
   SymbolId Symbol;
-  uint32_t Color;
 } g_Places[] = {
-    {"Home", "/", SYMBOL_HOME, 0xFFF08A1D},
-    {"Documents", "/docs", SYMBOL_DOCUMENT, 0xFF3FA66A},
-    {"Pictures", "/pictures", SYMBOL_PICTURE, 0xFF8A5BE0},
-    {"BASIC", "/basic", SYMBOL_FOLDER, 0xFFD9447A},
-    {"Programs", "/bin", SYMBOL_PROGRAM, 0xFF6E717D},
+    {"Home", "/", SYMBOL_HOME},
+    {"Documents", "/docs", SYMBOL_DOCUMENT},
+    {"Pictures", "/pictures", SYMBOL_PICTURE},
+    {"Screenshots", "/shots", SYMBOL_CAMERA},
+    {"BASIC", "/basic", SYMBOL_CODE},
+    {"Programs", "/bin", SYMBOL_PROGRAM},
 };
 
 typedef struct
@@ -58,9 +58,9 @@ static void OnOpen(Window *window);
 
 Window g_FilesWindow = {
     .Title = "Files",
-    .Frame = {380, 110, WIDTH, HEIGHT},
+    .Frame = {0, 0, WIDTH, HEIGHT},
     .SidebarWidth = SIDEBAR_WIDTH,
-    .CanMaximize = true,
+    .CanResize = true,
     .DrawSidebar = DrawSidebar,
     .OnSidebarClick = OnSidebarClick,
     .OnResize = OnResize,
@@ -177,7 +177,7 @@ static bool IsInPrograms(void)
 
 static Rect GetBackButton(void)
 {
-  return (Rect){18, 2, 34, 34};
+  return (Rect){18, 14, 34, 34};
 }
 
 static void DrawItem(const Item *item, int x, int y)
@@ -212,13 +212,13 @@ static void Draw(Window *window, Rect content)
   int visibleRows = GetVisibleRows();
   bool canGoBack = strcmp(g_Path, "/") != 0;
 
-  CONTROL_DrawRoundButton(CONTROL_Place(content, GetBackButton()), SYMBOL_LEFT, canGoBack);
-  GFX_DrawTextLimited(content.X + 64, content.Y + 7, content.Width - 180, FONT_TITLE, UI_STRONG,
+  CONTROL_DrawSymbolButton(CONTROL_Place(content, GetBackButton()), SYMBOL_LEFT, canGoBack);
+  GFX_DrawTextLimited(content.X + 64, content.Y + 19, content.Width - 180, FONT_TITLE, UI_STRONG,
                       canGoBack ? strrchr(g_Path, '/') + 1 : "Home");
 
   snprintf(text, sizeof(text), "%d item%s", g_ItemCount, (g_ItemCount == 1) ? "" : "s");
   int width = FONT_GetTextWidth(FONT_SMALL, text) + 20;
-  Rect badge = {content.X + content.Width - 20 - width, content.Y + 8, width, 22};
+  Rect badge = {content.X + content.Width - 20 - width, content.Y + 20, width, 22};
   GFX_FillRounded(badge, 6, UI_CARD);
   GFX_DrawTextCentered(badge, FONT_SMALL, UI_TEXT, text);
 
@@ -235,7 +235,7 @@ static void Draw(Window *window, Rect content)
     int height = visibleRows * ITEM_HEIGHT - 8;
     GFX_FillRounded((Rect){content.X + content.Width - 10, content.Y + HEADER_HEIGHT + height * g_FirstRow / rows,
                            4, height * visibleRows / rows},
-                    2, 0x50FFFFFF);
+                    2, UI_CARD_ACTIVE);
   }
 }
 
@@ -244,7 +244,7 @@ static void DrawSidebar(Window *window, Rect sidebar)
   (void)window;
   for (size_t i = 0; i < SIZE(g_Places); i++)
   {
-    CONTROL_DrawSidebarItem(sidebar, i, g_Places[i].Symbol, g_Places[i].Color, g_Places[i].Label,
+    CONTROL_DrawSidebarItem(sidebar, i, g_Places[i].Symbol, g_Places[i].Label,
                             strcmp(g_Path, g_Places[i].Path) == 0);
   }
 }
@@ -268,29 +268,36 @@ static bool HasExtension(const char *name, const char *extension)
   return length > extensionLength && strcmp(&name[length - extensionLength], extension) == 0;
 }
 
-static void OpenItem(const Item *item)
+static bool IsProgram(const char *path)
 {
-  char path[FS_MAX_PATH];
+  char directory[FS_MAX_PATH];
+  return FS_ResolvePath(path, "..", directory) && strcmp(directory, PROGRAMS_DIRECTORY) == 0;
+}
+
+void FILES_OpenPath(const char *path)
+{
   char command[SHELL_MAX_LINE];
-
-  if (item->IsDirectory)
-  {
-    GoTo(item->Name);
-    return;
-  }
-  if (!FS_ResolvePath(g_Path, item->Name, path))
-  {
-    return;
-  }
-
-  bool isBasic = HasExtension(item->Name, ".bas");
-  if ((isBasic || IsInPrograms()) && strlen(path) + sizeof("basic ") < sizeof(command))
+  bool isBasic = HasExtension(path, ".bas");
+  if ((isBasic || IsProgram(path)) && strlen(path) + sizeof("basic ") < sizeof(command))
   {
     snprintf(command, sizeof(command), "%s%s", isBasic ? "basic " : "", path);
     TERMINAL_RunCommand(command);
     return;
   }
   DESKTOP_OpenPath(path);
+}
+
+static void OpenItem(const Item *item)
+{
+  char path[FS_MAX_PATH];
+  if (item->IsDirectory)
+  {
+    GoTo(item->Name);
+  }
+  else if (FS_ResolvePath(g_Path, item->Name, path))
+  {
+    FILES_OpenPath(path);
+  }
 }
 
 static void OnSidebarClick(Window *window, int x, int y)

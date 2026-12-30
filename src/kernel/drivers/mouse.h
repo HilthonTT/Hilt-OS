@@ -8,7 +8,7 @@ typedef struct
 {
   int DeltaX, DeltaY; // to the right and down
   int Wheel;          // positive is down
-  bool LeftButton;
+  bool LeftButton, RightButton;
 } MouseEvent;
 
 // Returns false if there is no mouse

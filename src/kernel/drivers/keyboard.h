@@ -20,7 +20,16 @@ typedef enum
   KEY_DELETE,
   KEY_PAGE_UP,
   KEY_PAGE_DOWN,
+
+  // Only for the desktop: the console never gets them
+  KEY_PRINT_SCREEN,
+  KEY_SUPER,            // pressed and released, without any other key
+  KEY_COMMAND_RELEASED, // Alt or Super, after using it with another key
 } Key;
+
+// Added to the keys which are pressed together with Alt or Super: these are the shortcuts
+// of the desktop
+#define KEY_COMMAND 0x1000
 
 #define KEY_CTRL(letter) ((letter) - 'a' + 1)
 

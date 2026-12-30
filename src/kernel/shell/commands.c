@@ -69,6 +69,39 @@ static void echo(int argc, char **argv)
   putc('\n');
 }
 
+static void notify(int argc, char **argv)
+{
+  char text[SHELL_MAX_LINE] = "";
+  for (int i = 1, length = 0; i < argc; i++) // it always fits, because it comes from a line
+  {
+    strcpy(&text[length], argv[i]);
+    length += strlen(argv[i]);
+    strcpy(&text[length++], (i < argc - 1) ? " " : "");
+  }
+
+  if (DESKTOP_IsRunning())
+  {
+    DESKTOP_Notify("Terminal", text);
+  }
+  else
+  {
+    eprintf("This command needs the desktop.\n");
+  }
+}
+
+static void screenshot(int argc, char **argv)
+{
+  (void)argc, (void)argv;
+  if (DESKTOP_IsRunning())
+  {
+    DESKTOP_TakeScreenshot();
+  }
+  else
+  {
+    eprintf("This command needs the desktop.\n");
+  }
+}
+
 static void calc(int argc, char **argv)
 {
   char expression[SHELL_MAX_LINE] = "";
@@ -253,6 +286,8 @@ static const Command g_Commands[] = {
 
     {NULL, NULL, "Tools", 0, NULL},
     {"echo", "[text]...", "Print some text", 0, echo},
+    {"notify", "<text>...", "Show a notification on the desktop", 1, notify},
+    {"screenshot", "", "Save an image of the screen in /shots", 0, screenshot},
     {"calc", "<expression>", "Calculate, for example: calc (1 + 2) * 0x10", 1, calc},
     {"date", "", "Show the date and time", 0, date},
     {"history", "", "Show the last commands", 0, history},

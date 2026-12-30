@@ -19,6 +19,9 @@
 #define SCANCODE_LEFT_SHIFT 0x2A
 #define SCANCODE_RIGHT_SHIFT 0x36
 #define SCANCODE_CAPS_LOCK 0x3A
+#define SCANCODE_ALT 0x38
+#define SCANCODE_LEFT_SUPER 0x5B  // these are extended
+#define SCANCODE_RIGHT_SUPER 0x5C
 
 #define QUEUE_SIZE 256
 
@@ -61,6 +64,9 @@ static bool g_Extended = false;
 static bool g_Shift = false;
 static bool g_Ctrl = false;
 static bool g_CapsLock = false;
+static bool g_Alt = false;
+static bool g_Super = false;
+static bool g_UsedCommand = false; // was another key pressed together with Alt or Super?
 
 static void Push(volatile KeyQueue *queue, int key)
 {
@@ -111,11 +117,41 @@ static void KEYBOARD_PushKey(int key)
 {
   if (g_HasDesktop)
   {
+    if ((g_Alt || g_Super) && key != KEY_NONE)
+    {
+      g_UsedCommand = true;
+      key |= KEY_COMMAND;
+    }
     Push(&g_DesktopQueue, key);
   }
-  else
+  else if (key < KEY_PRINT_SCREEN)
   {
     KEYBOARD_SendToConsole(key);
+  }
+}
+
+// Alt and Super do the same, because some virtual machines keep one of them for the host
+static void KEYBOARD_UpdateCommand(bool *key, bool pressed)
+{
+  bool wasPressed = *key;
+  *key = pressed;
+  if (!g_HasDesktop || wasPressed == pressed || g_Alt || g_Super)
+  {
+    if (pressed && !wasPressed)
+    {
+      g_UsedCommand = false;
+    }
+    return;
+  }
+
+  // the last one was released
+  if (g_UsedCommand)
+  {
+    Push(&g_DesktopQueue, KEY_COMMAND_RELEASED);
+  }
+  else if (key == &g_Super)
+  {
+    Push(&g_DesktopQueue, KEY_SUPER);
   }
 }
 
@@ -127,6 +163,8 @@ static int KEYBOARD_TranslateExtended(uint8_t scancode)
     return '\n'; // keypad
   case 0x35:
     return '/'; // keypad
+  case 0x37:
+    return KEY_PRINT_SCREEN;
   case 0x47:
     return KEY_HOME;
   case 0x48:
@@ -190,6 +228,14 @@ static void KEYBOARD_HandleInterrupt(Registers *regs)
   if (scancode == SCANCODE_CTRL) // the right one is extended
   {
     g_Ctrl = pressed;
+  }
+  else if (scancode == SCANCODE_ALT) // here too
+  {
+    KEYBOARD_UpdateCommand(&g_Alt, pressed);
+  }
+  else if (extended && (scancode == SCANCODE_LEFT_SUPER || scancode == SCANCODE_RIGHT_SUPER))
+  {
+    KEYBOARD_UpdateCommand(&g_Super, pressed);
   }
   else if (extended)
   {

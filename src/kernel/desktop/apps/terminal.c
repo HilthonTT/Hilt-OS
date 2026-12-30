@@ -14,8 +14,8 @@
 #define CELL_HEIGHT 18
 #define GLYPH_HEIGHT 16
 #define GLYPH_TOP 1
-#define PADDING_X 22
-#define PADDING_BOTTOM 14
+#define PADDING_X 16
+#define PADDING_Y 10
 #define CURSOR_HEIGHT 2
 
 typedef struct
@@ -35,14 +35,14 @@ static void OnKey(Window *window, int key);
 
 Window g_TerminalWindow = {
     .Title = "Terminal",
-    .Frame = {352, 54, COLUMNS * CELL_WIDTH + 2 * PADDING_X, WINDOW_HEADER_HEIGHT + ROWS * CELL_HEIGHT + PADDING_BOTTOM},
+    .Frame = {0, 0, COLUMNS * CELL_WIDTH + 2 * PADDING_X, WINDOW_HEADER_HEIGHT + ROWS * CELL_HEIGHT + 2 * PADDING_Y},
     .Draw = Draw,
     .OnKey = OnKey,
 };
 
 static Rect GetCellRect(int x, int y)
 {
-  return (Rect){PADDING_X + x * CELL_WIDTH, y * CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT};
+  return (Rect){PADDING_X + x * CELL_WIDTH, PADDING_Y + y * CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT};
 }
 
 static void DrawCells(Rect content, int firstColumn, int lastColumn, int firstRow, int lastRow)
@@ -57,7 +57,7 @@ static void DrawCells(Rect content, int firstColumn, int lastColumn, int firstRo
       rect.Y += content.Y;
 
       int background = cell.Color >> 4;
-      if (background != COLOR_BACKGROUND) // which is the glass
+      if (background != COLOR_BACKGROUND) // which is already there
       {
         GFX_FillRect(rect, 0xFF000000 | g_Theme[background]);
       }
@@ -92,7 +92,11 @@ static void Draw(Window *window, Rect content)
 {
   Rect clip = GFX_GetClip();
   int left = clip.X - content.X - PADDING_X;
-  int top = clip.Y - content.Y;
+  int top = clip.Y - content.Y - PADDING_Y;
+
+  // its colors don't depend on the theme
+  GFX_FillGradient(content, (Corners){0, 0, WINDOW_RADIUS, WINDOW_RADIUS}, 0xFF000000 | g_Theme[COLOR_BACKGROUND],
+                   0xFF000000 | g_Theme[COLOR_BACKGROUND]);
 
   DrawCells(content, max(left / CELL_WIDTH, 0), min((left + clip.Width) / CELL_WIDTH, COLUMNS - 1),
             max(top / CELL_HEIGHT, 0), min((top + clip.Height) / CELL_HEIGHT, ROWS - 1));
@@ -101,7 +105,7 @@ static void Draw(Window *window, Rect content)
   {
     Rect rect = GetCellRect(g_CursorX, g_CursorY);
     GFX_FillRect((Rect){content.X + rect.X, content.Y + rect.Y + CELL_HEIGHT - CURSOR_HEIGHT, CELL_WIDTH, CURSOR_HEIGHT},
-                 WINDOW_IsFocused(window) ? UI_ACCENT : UI_MUTED);
+                 0xFF000000 | g_Theme[WINDOW_IsFocused(window) ? COLOR_ACCENT : COLOR_MUTED]);
   }
 }
 

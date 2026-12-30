@@ -32,6 +32,7 @@
 
 // First byte of a packet
 #define PACKET_LEFT_BUTTON 0x01
+#define PACKET_RIGHT_BUTTON 0x02
 #define PACKET_ALWAYS_SET 0x08
 #define PACKET_X_NEGATIVE 0x10
 #define PACKET_Y_NEGATIVE 0x20
@@ -98,6 +99,7 @@ static void PushPacket(void)
       .DeltaY = -(g_Packet[2] - ((flags & PACKET_Y_NEGATIVE) ? 256 : 0)),
       .Wheel = (g_PacketSize == 4) ? (int8_t)g_Packet[3] : 0,
       .LeftButton = (flags & PACKET_LEFT_BUTTON) != 0,
+      .RightButton = (flags & PACKET_RIGHT_BUTTON) != 0,
   };
   g_WritePos = next;
 }

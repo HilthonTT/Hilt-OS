@@ -6,6 +6,7 @@
 #include <core/memory.h>
 #include <core/minmax.h>
 #include <core/string.h>
+#include <desktop/desktop.h>
 #include <desktop/program.h>
 #include <drivers/keyboard.h>
 #include <mm/heap.h>
@@ -298,6 +299,10 @@ void PROCESS_Crash(const char *reason, uint32_t eip)
   Process *process = THREAD_GetProcess();
   BeginOutput(process);
   eprintf("\n%s crashed: %s at %08lx\n", PROCESS_GetName(process), reason, eip);
+
+  char title[48];
+  snprintf(title, sizeof(title), "%s crashed", PROCESS_GetName(process));
+  DESKTOP_Notify(title, reason);
   Stop();
 }
 

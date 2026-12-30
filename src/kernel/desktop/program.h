@@ -32,5 +32,8 @@ void PROGRAM_Launch(const char *path, const char *file);
 // Is the user waiting for the window of a program?
 bool PROGRAM_IsStarting(void);
 
+// After changing g_Style
+void PROGRAM_NotifyStyle(void);
+
 // Asks all the windows to close, so the programs save their things, and waits for them
 void PROGRAM_CloseAll(void);

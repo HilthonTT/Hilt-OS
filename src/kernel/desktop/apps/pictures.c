@@ -19,7 +19,7 @@
 #define WALLPAPER_BUTTON_WIDTH 170
 #define MAX_PATH_WITHOUT_NAME (FS_MAX_PATH - FAT_NAME_SIZE)
 
-static char g_Path[FS_MAX_PATH] = WALLPAPER_DEFAULT;
+static char g_Path[FS_MAX_PATH] = WALLPAPER_DIRECTORY "/dusk.jpg";
 static Image g_Image;
 
 static void Draw(Window *window, Rect content);
@@ -30,8 +30,8 @@ static bool OnClose(Window *window);
 
 Window g_PicturesWindow = {
     .Title = "Pictures",
-    .Frame = {390, 90, WIDTH, HEIGHT},
-    .CanMaximize = true,
+    .Frame = {0, 0, WIDTH, HEIGHT},
+    .CanResize = true,
     .Draw = Draw,
     .OnOpen = OnOpen,
     .OnClick = OnClick,
@@ -138,7 +138,7 @@ static Rect GetButton(int index) // previous, next, and use as wallpaper
 static void Draw(Window *window, Rect content)
 {
   (void)window;
-  Rect area = {content.X + PADDING, content.Y, content.Width - 2 * PADDING, content.Height - FOOTER_HEIGHT};
+  Rect area = {content.X + PADDING, content.Y + PADDING, content.Width - 2 * PADDING, content.Height - FOOTER_HEIGHT - PADDING};
 
   if (g_Image.Pixels != NULL)
   {
@@ -154,15 +154,15 @@ static void Draw(Window *window, Rect content)
     }
     image.X += (area.Width - image.Width) / 2;
     image.Y += (area.Height - image.Height) / 2;
-    GFX_DrawImage(image, 10, g_Image.Pixels, g_Image.Width, g_Image.Height);
+    GFX_DrawImage(image, 4, g_Image.Pixels, g_Image.Width, g_Image.Height);
   }
   else
   {
     GFX_DrawTextCentered(area, FONT_NORMAL, UI_MUTED, "This picture can't be shown.");
   }
 
-  CONTROL_DrawRoundButton(CONTROL_Place(content, GetButton(0)), SYMBOL_LEFT, true);
-  CONTROL_DrawRoundButton(CONTROL_Place(content, GetButton(1)), SYMBOL_RIGHT, true);
+  CONTROL_DrawSymbolButton(CONTROL_Place(content, GetButton(0)), SYMBOL_LEFT, true);
+  CONTROL_DrawSymbolButton(CONTROL_Place(content, GetButton(1)), SYMBOL_RIGHT, true);
   CONTROL_DrawButton(CONTROL_Place(content, GetButton(2)), BUTTON_PRIMARY, "Use as wallpaper");
 }
 

@@ -2,6 +2,8 @@
 // on the host.
 
 #include <core/format.h>
+#include <core/minmax.h>
+#include <desktop/bmp.h>
 #include <desktop/jpeg.h>
 #include <drivers/ata.h>
 #include <fs/filesystem.h>
@@ -501,6 +503,52 @@ static void TestImages(const char *path)
   CHECK(accepted > 0);
 }
 
+static void TestBmp(void)
+{
+  enum { WIDTH = 13, HEIGHT = 7 }; // the lines need padding
+  uint32_t pixels[WIDTH * HEIGHT], decoded[WIDTH * HEIGHT];
+  uint8_t original[1024];
+  int width, height;
+  size_t size = BMP_GetFileSize(WIDTH, HEIGHT);
+
+  for (int i = 0; i < WIDTH * HEIGHT; i++)
+  {
+    pixels[i] = (uint32_t)i * 0x10305 & 0xFFFFFF;
+  }
+  CHECK(size == 54 + 40 * HEIGHT);
+  BMP_Encode(pixels, WIDTH, HEIGHT, original);
+  CHECK(BMP_GetSize(original, size, &width, &height) && width == WIDTH && height == HEIGHT);
+  CHECK(!BMP_GetSize(original, size - 1, &width, &height));
+  BMP_Decode(original, 1, decoded);
+  CHECK(memcmp(pixels, decoded, sizeof(pixels)) == 0);
+  BMP_Decode(original, 4, decoded);
+  CHECK(BMP_Reduce(WIDTH, 4) == 4 && decoded[1] == pixels[4] && decoded[4] == pixels[4 * WIDTH]);
+
+  // broken files: the sanitizer finds the wrong accesses
+  srand(1);
+  int accepted = 0;
+  for (int i = 0; i < 20000; i++)
+  {
+    size_t newSize = (rand() % 4 == 0) ? (size_t)rand() % size + 1 : size;
+    uint8_t *data = malloc(newSize);
+    memcpy(data, original, newSize);
+    for (int changes = rand() % 4; changes > 0; changes--)
+    {
+      data[rand() % min(newSize, (size_t)54)] = (rand() % 2) ? rand() : rand() % 33;
+    }
+    if (BMP_GetSize(data, newSize, &width, &height))
+    {
+      int step = 1 + rand() % 8;
+      uint32_t *output = malloc(BMP_Reduce(width, step) * BMP_Reduce(height, step) * sizeof(uint32_t));
+      BMP_Decode(data, step, output);
+      free(output);
+      accepted++;
+    }
+    free(data);
+  }
+  CHECK(accepted > 0);
+}
+
 int main(int argc, char **argv)
 {
   if (argc > 2 && strcmp(argv[1], "elf") == 0)
@@ -521,6 +569,7 @@ int main(int argc, char **argv)
     TestPaths();
     TestHeap();
     TestCalculator();
+    TestBmp();
   }
 
   return (g_Failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;

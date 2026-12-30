@@ -8,6 +8,7 @@
 #include <core/minmax.h>
 #include <core/string.h>
 #include <desktop/program.h>
+#include <desktop/style.h>
 #include <drivers/console/console.h>
 #include <drivers/keyboard.h>
 #include <drivers/pit.h>
@@ -253,6 +254,12 @@ static int MeasureText(const Registers *regs)
   return min(width, 0xFFFFFFu) | (FONT_GetLineHeight(regs->ebx) << 24);
 }
 
+static int GetStyle(const Registers *regs)
+{
+  *(Style *)GetBuffer(regs, regs->ebx, sizeof(Style), true) = g_Style;
+  return 0;
+}
+
 static int Dispatch(const Registers *regs)
 {
   switch (regs->eax)
@@ -294,6 +301,8 @@ static int Dispatch(const Registers *regs)
     return ReadEvent(regs);
   case SYSCALL_MEASURE_TEXT:
     return MeasureText(regs);
+  case SYSCALL_GET_STYLE:
+    return GetStyle(regs);
   default:
     return -1;
   }

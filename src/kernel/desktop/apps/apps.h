@@ -7,17 +7,21 @@
 // file, and has one window. The others are programs: see ../program.h.
 
 extern Window g_LauncherWindow;
+extern Window g_TodayWindow;
+extern Window g_PowerWindow;
 extern Window g_TerminalWindow;
 extern Window g_FilesWindow;
 extern Window g_PicturesWindow;
+extern Window g_PaintWindow;
+extern Window g_MonitorWindow;
 extern Window g_SettingsWindow;
-extern Window g_PowerWindow;
 
 // ---- Programs ----
 
 #define NOTES_PATH "/bin/notes"
 #define CALCULATOR_PATH "/bin/calcpad"
 #define TETRIS_PATH "/bin/tetris"
+#define MINES_PATH "/bin/mines"
 
 // ---- Terminal ----
 
@@ -30,6 +34,9 @@ void TERMINAL_RunCommand(const char *command);
 // ---- Files ----
 
 void FILES_OpenDirectoryWindow(const char *path);
+
+// Opens or runs anything, like when it is clicked in the window
+void FILES_OpenPath(const char *path);
 
 // ---- Pictures ----
 

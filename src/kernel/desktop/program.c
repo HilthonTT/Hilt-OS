@@ -27,7 +27,7 @@ typedef struct ProgramWindow
   int FirstEvent, EventCount;
 
   // only the last one of these matters
-  bool WasResized, HasNewFocus, IsFocused, MustOpen, MustClose;
+  bool WasResized, HasNewFocus, IsFocused, HasNewStyle, MustOpen, MustClose;
   char FileToOpen[FS_MAX_PATH];
 } ProgramWindow;
 
@@ -156,6 +156,11 @@ static void OnClick(Window *window, int x, int y)
   PushEvent(window, EVENT_CLICK, x, y, 0);
 }
 
+static void OnRightClick(Window *window, int x, int y)
+{
+  PushEvent(window, EVENT_CLICK, x, y, 1);
+}
+
 static void OnSidebarClick(Window *window, int x, int y)
 {
   PushEvent(window, EVENT_CLICK, x - window->SidebarWidth - WINDOW_GAP, y, 0);
@@ -223,6 +228,11 @@ bool PROGRAM_TryReadEvent(ProgramWindow *program, WindowEvent *eventOut)
     *eventOut = (WindowEvent){.Kind = EVENT_FOCUS, .Value = program->IsFocused};
     program->HasNewFocus = false;
   }
+  else if (program->HasNewStyle)
+  {
+    eventOut->Kind = EVENT_STYLE;
+    program->HasNewStyle = false;
+  }
   else if (program->EventCount > 0)
   {
     *eventOut = program->Events[program->FirstEvent];
@@ -282,10 +292,11 @@ ProgramWindow *PROGRAM_CreateWindow(const char *path, const WindowOptions *optio
           .Heading = program->Heading,
           .Frame = {0, 0, options->Width + sidebar, options->Height + WINDOW_HEADER_HEIGHT},
           .SidebarWidth = options->SidebarWidth,
-          .CanMaximize = options->CanMaximize,
+          .CanResize = options->CanResize,
           .Draw = Draw,
           .DrawSidebar = Draw,
           .OnClick = OnClick,
+          .OnRightClick = OnRightClick,
           .OnSidebarClick = OnSidebarClick,
           .OnWheel = OnWheel,
           .OnKey = OnKey,
@@ -375,6 +386,18 @@ bool PROGRAM_IsStarting(void)
     }
   }
   return g_StartingId != 0;
+}
+
+void PROGRAM_NotifyStyle(void)
+{
+  for (int i = 0; i < PROCESS_MAX_COUNT; i++)
+  {
+    const Process *process = PROCESS_Get(i);
+    if (process != NULL && process->Window != NULL)
+    {
+      process->Window->HasNewStyle = true;
+    }
+  }
 }
 
 void PROGRAM_CloseAll(void)

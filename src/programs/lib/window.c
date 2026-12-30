@@ -11,8 +11,16 @@ static uint32_t g_TextsSize = 0;
 
 // ---- Windows ----
 
+Style g_Style; // the same as in the kernel
+
+static void UpdateStyle(void)
+{
+  SystemCall(SYSCALL_GET_STYLE, (uint32_t)&g_Style, 0, 0, 0);
+}
+
 bool CreateWindow(const WindowOptions *options)
 {
+  UpdateStyle();
   return SystemCall(SYSCALL_CREATE_WINDOW, (uint32_t)options, 0, 0, 0) == 0;
 }
 
@@ -31,7 +39,15 @@ void ShowWindow(void)
 
 bool ReadEvent(WindowEvent *eventOut, uint32_t milliseconds)
 {
-  return SystemCall(SYSCALL_READ_EVENT, (uint32_t)eventOut, milliseconds, 0, 0) == 1;
+  if (SystemCall(SYSCALL_READ_EVENT, (uint32_t)eventOut, milliseconds, 0, 0) != 1)
+  {
+    return false;
+  }
+  if (eventOut->Kind == EVENT_STYLE)
+  {
+    UpdateStyle();
+  }
+  return true;
 }
 
 Rect GetSidebar(int width, int height)

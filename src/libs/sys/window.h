@@ -12,7 +12,7 @@ typedef struct
   const char *Title;
   uint16_t Width, Height; // of the content
   uint16_t SidebarWidth;  // 0 if there isn't any
-  bool CanMaximize;
+  bool CanResize;
 } WindowOptions;
 
 // ---- Contents ----
@@ -61,10 +61,11 @@ typedef enum
   EVENT_RESIZE, // X and Y are the new size; it is also the first event
   EVENT_FOCUS,  // Value: does it get the keys now?
   EVENT_KEY,    // Value: see <drivers/keyboard.h>
-  EVENT_CLICK,  // X and Y
+  EVENT_CLICK,  // X and Y; Value is 1 for the right button
   EVENT_WHEEL,  // Value: positive when moving down
   EVENT_OPEN,   // Path: the user wants to open this file
   EVENT_CLOSE,  // the program should save its things and exit
+  EVENT_STYLE,  // the user chose other colors: just draw everything again
 } WindowEventKind;
 
 typedef struct

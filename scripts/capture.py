@@ -14,11 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 
-from qemu import Qemu, dock_position  # noqa: E402
+from qemu import Qemu, taskbar_position  # noqa: E402
 
 OUTPUT_DIR = ROOT / "docs" / "images"
 TYPING_DELAY = 0.04
-TERMINAL_CROP = "860:656:344:46"
+TERMINAL_CROP = "860:664:210:44"
 
 
 def ffmpeg(*arguments):
@@ -131,8 +131,8 @@ class Mouse:
         self._qemu.hold_button(False)
         time.sleep(0.5)
 
-    def click_dock(self, name):
-        self.click(*dock_position(name))
+    def click_taskbar(self, name):
+        self.click(*taskbar_position(name))
 
     def drag(self, from_x, from_y, to_x, to_y):
         self.go(from_x, from_y)
@@ -141,54 +141,81 @@ class Mouse:
         self._qemu.hold_button(False)
 
 
+def draw(mouse, points):
+    """Draws a line in Paint, without lifting the button."""
+    mouse.go(*points[0], 0.2)
+    mouse._qemu.hold_button(True)
+    for point in points[1:]:
+        mouse.go(*point, 0.25)
+    mouse._qemu.hold_button(False)
+
+
+def draw_picture(mouse):
+    """The logo, in Paint, which is in the middle of the screen."""
+    mouse.click(338, 387)  # the thickest brush
+    draw(mouse, [(610, 325), (610, 490)])
+    draw(mouse, [(760, 295), (760, 460)])
+    draw(mouse, [(610, 410), (760, 370)])
+    mouse.click(293, 263)  # red
+    draw(mouse, [(560, 550), (810, 550)])
+
+
+def play_tetris(qemu, delay, pause):
+    for keys in (["left"] * 4, ["right"] * 4, ["left"], ["up", "right", "right"], ["left"] * 2, ["up"]):
+        for key in keys:
+            qemu.press(key, delay=delay)
+        qemu.press("spc")
+        time.sleep(pause)
+
+
 def capture_desktop():
     with Qemu("disk") as qemu:
         qemu.wait_for_prompt()
         mouse = Mouse(qemu)
-        with Recorder(qemu, "desktop", fps=10, width=900, colors=160):
+        with Recorder(qemu, "desktop", fps=10, width=900, colors=128):
             time.sleep(1)
             type_slowly(qemu, "sysinfo\n")
             time.sleep(1.2)
 
-            mouse.click_dock("terminal")  # minimizes it
-            mouse.click_dock("files")
+            # two windows next to each other
+            mouse.click(990, 78)  # minimize the terminal
+            mouse.click_taskbar("start")
+            time.sleep(0.6)
+            type_slowly(qemu, "mon")
+            time.sleep(0.7)
+            qemu.type("\n")
+            mouse.click_taskbar("files")
+            mouse.click(320, 255)  # Pictures
+            mouse.click(320, 183)  # Home
             time.sleep(0.4)
-            mouse.click(470, 256)  # Pictures
-            mouse.click(470, 180)  # Home
-            mouse.click(666, 344)  # readme.txt
-            time.sleep(1)
-            mouse.drag(620, 132, 560, 190)
-            mouse.click_dock("notes")
-            mouse.click_dock("files")
-            mouse.click_dock("files")
+            qemu.press("alt", "t")
+            time.sleep(2)
 
-            mouse.click_dock("calculator")
-            type_slowly(qemu, "(12+30)*100")
-            time.sleep(0.3)
-            mouse.click(774, 586)  # =
+            # draw in another workspace
+            mouse.click(54, 776)
+            mouse.click_taskbar("paint")
+            draw_picture(mouse)
+            qemu.press("ctrl", "s")
+            time.sleep(1.6)
+
+            # the themes
+            mouse.click_taskbar("settings")
+            for index in (2, 1, 0):
+                mouse.click(557 + 174 * index, 228)
+                time.sleep(1.2)
+
+            # a program with a window
+            mouse.click(84, 776)
+            qemu.press("meta_l")
             time.sleep(0.6)
-            mouse.click_dock("calculator")
-
-            mouse.click_dock("settings")
-            for index in (1, 2, 0):
-                mouse.click(714 + 174 * index, 248)
-                time.sleep(1.4)
-            mouse.click_dock("settings")
-
-            mouse.click_dock("terminal")
-            type_slowly(qemu, "life\n")
-            time.sleep(0.5)
-            mouse.click_dock("launcher")
+            type_slowly(qemu, "tetris\n")
             time.sleep(0.6)
-            mouse.click(400, 626)  # Tetris
-            time.sleep(0.5)
-            mouse.drag(600, 162, 230, 120)  # both can be seen
-            for keys in (["left"] * 4, ["right"] * 4, ["left"], ["up", "right", "right"], []):
-                for key in keys:
-                    qemu.press(key, delay=0.06)
-                qemu.press("spc")
-                time.sleep(0.5)
-            time.sleep(1)
+            play_tetris(qemu, 0.06, 0.4)
+            mouse.click(1230, 776)  # the calendar
+            time.sleep(1.2)
+            mouse.click(200, 300)
+            mouse.click(24, 776)
+            time.sleep(1.2)
 
 
 def capture_screenshots():
@@ -198,40 +225,63 @@ def capture_screenshots():
         for command in ("sysinfo", "ls", "help | grep file", "cat readme.txt | sort | wc", "calc (1 + 2) * 0x10",
                         "fault kernel", "cat nothing"):
             qemu.run(command)
+        time.sleep(6)  # until there isn't any notification
         take_screenshot(qemu, "terminal")
 
-        # some windows next to each other
-        qemu.click_dock("terminal")
-        qemu.click_dock("files")
+        qemu.press("alt", "2")
+        qemu.press("meta_l")
+        time.sleep(0.5)
+        take_screenshot(qemu, "start")
+        qemu.type("no")
+        time.sleep(0.5)
+        take_screenshot(qemu, "search")
+        qemu.press("esc")
+
+        # some windows, one over the other
+        qemu.click_taskbar("files")
+        time.sleep(0.3)
         mouse = Mouse(qemu)
-        mouse.drag(700, 136, 612, 90)
-        qemu.click_dock("calculator")
+        mouse.drag(500, 146, 330, 90)
+        qemu.click_taskbar("calculator")
+        time.sleep(0.5)
         qemu.type("12*(3+4)\n")
         mouse = Mouse(qemu)
-        mouse.drag(600, 142, 1010, 205)
-        mouse.go(870, 640)
+        mouse.drag(560, 218, 700, 270)
+        qemu.click(1230, 776)
+        qemu.move_mouse(1000, 170)
         take_screenshot(qemu, "desktop")
-        qemu.click_dock("calculator")
-        qemu.click_dock("files")
+        qemu.press("esc")
+        qemu.press("alt", "q")  # the calculator
+        qemu.press("alt", "q")  # Files, to open it in the next workspace
 
-        qemu.click_dock("launcher")
-        time.sleep(0.5)
-        take_screenshot(qemu, "launcher")
-
-        qemu.click_dock("settings")
-        qemu.click(714 + 174 * 2, 248)
-        time.sleep(1.5)
-        take_screenshot(qemu, "night")
-        qemu.click(714 + 174, 248)
-        time.sleep(1.5)
-        qemu.click_dock("settings")
-        qemu.click_dock("notes")
-        qemu.type("Ideas for Hilt OS\n\n- write a network driver\n- use more than one processor\n- beat my Tetris record")
+        # all the space for four windows
+        qemu.press("alt", "3")
+        for name in ("files", "monitor", "notes"):
+            qemu.click_taskbar(name)
+            time.sleep(0.5)
+        qemu.type("Ideas for Hilt OS\n\n- write a network driver\n- use more than one processor\n"
+                  "- beat my Tetris record")
         qemu.press("ctrl", "s")
-        time.sleep(1.2)
-        take_screenshot(qemu, "forest")
+        qemu.click_taskbar("pictures")
+        time.sleep(1.5)
+        qemu.move_mouse(900, 720)
+        qemu.press("alt", "t")
+        time.sleep(3)
+        take_screenshot(qemu, "tiling")
 
-        qemu.click_dock("terminal")
+        qemu.press("alt", "4")
+        qemu.open_app("theme: light")
+        time.sleep(1.5)
+        qemu.click_taskbar("paint")
+        time.sleep(0.5)
+        draw_picture(Mouse(qemu))
+        qemu.press("ctrl", "s")
+        time.sleep(1.5)
+        take_screenshot(qemu, "light")
+
+        qemu.press("alt", "1")
+        qemu.open_app("theme: black")
+        time.sleep(1.5)
         qemu.run("clear")
         qemu.type("crash\n")
         qemu.wait_for("The system has been halted")
@@ -242,21 +292,19 @@ def capture_programs():
     """Several programs at the same time."""
     with Qemu("disk") as qemu:
         qemu.wait_for_prompt()
-        qemu.type("life\n")
-        qemu.click_dock("tetris")
+        qemu.press("alt", "2")
+        qemu.open_app("tetris")
+        time.sleep(0.6)
+        play_tetris(qemu, 0.03, 0.1)
+        mouse = Mouse(qemu)
+        mouse.drag(560, 116, 250, 90)
+        qemu.open_app("mines")
+        time.sleep(0.6)
+        mouse = Mouse(qemu)
+        mouse.drag(560, 164, 670, 130)
+        qemu.click(770, 420)
         time.sleep(0.5)
-        mouse = Mouse(qemu)
-        mouse.drag(600, 100, 240, 60)
-        for keys in (["left"] * 4, ["right"] * 4, ["left"], ["up", "right", "right"], ["left"] * 2, ["up"]):
-            for key in keys:
-                qemu.press(key, delay=0.03)
-            qemu.press("spc")
-            time.sleep(0.1)
-        qemu.click_dock("calculator")
-        qemu.type("6*7\n")
-        mouse = Mouse(qemu)
-        mouse.drag(620, 174, 1000, 220)
-        mouse.go(870, 640)
+        qemu.move_mouse(1100, 640)
         take_screenshot(qemu, "programs")
 
 
@@ -307,10 +355,10 @@ def find_tile(image, color):
 
 # where src/kernel/apps/snake.c draws the board in the terminal of a 1280x800 screen, in pixels
 BOARD_COLUMNS, BOARD_ROWS = 36, 20
-BOARD_X, BOARD_Y = 486, 214
+BOARD_X, BOARD_Y = 352, 216
 TILE_HEIGHT = 18
-HEAD_COLOR = bytes((0xFF, 0x8A, 0x45))  # COLOR_ACCENT
-FOOD_COLOR = bytes((0xFF, 0x6B, 0x6B))  # COLOR_ERROR
+HEAD_COLOR = bytes((0xF2, 0xF2, 0xF5))  # COLOR_ACCENT
+FOOD_COLOR = bytes((0xF0, 0x71, 0x6A))  # COLOR_ERROR
 OPPOSITE = {"up": "down", "down": "up", "left": "right", "right": "left"}
 
 

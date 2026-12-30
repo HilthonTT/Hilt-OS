@@ -8,6 +8,7 @@ import os
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -45,7 +46,7 @@ def build_unit_tests(directory):
          ROOT / "src/libs/core/format.c", ROOT / "src/libs/fat/fat.c", ROOT / "src/libs/fat/fat_write.c",
          ROOT / "src/kernel/mm/heap.c", ROOT / "src/kernel/fs/filesystem.c",
          ROOT / "src/kernel/shell/calculator.c",
-         ROOT / "src/kernel/process/elf.c", ROOT / "src/kernel/desktop/jpeg.c"],
+         ROOT / "src/kernel/process/elf.c", ROOT / "src/kernel/desktop/jpeg.c", ROOT / "src/kernel/desktop/bmp.c"],
         check=True)
     return program
 
@@ -428,8 +429,8 @@ def test_background():
 def find_close_button(width, height, index):
     """Where it is in the window of a program, which was the first (0), second... to be opened."""
     offset = 32 * (0, 1, 2, -2, -1)[index % 5]
-    left, top = (1280 - width) // 2 + offset, (718 - height) // 2 + offset
-    return left + width - 28, top + 28
+    left, top = 8 + (1264 - width) // 2 + offset, 8 + (736 - height) // 2 + offset
+    return left + width - 22, top + 20
 
 
 def test_program_windows():
@@ -438,28 +439,28 @@ def test_program_windows():
         before = qemu.run("meminfo")
 
         # the shell can be used while the window is open
-        close_button = find_close_button(434, 572, 0)  # of the game
+        close_button = find_close_button(436, 560, 0)  # of the game
         desktop = int.from_bytes(qemu.read_pixel(*close_button), "big")
         qemu.type("tetris\n")
         qemu.wait_for_prompt()
         qemu.type(" " * 16, delay=0.03)
         assert int.from_bytes(qemu.read_pixel(*close_button), "big") != desktop
-        qemu.click_dock("terminal")
+        qemu.click_taskbar("terminal")
         wait_for_programs(qemu, "tetris")
-        qemu.click_dock("tetris")
+        qemu.open_app("tetris")
         qemu.type("q")
         time.sleep(0.3)  # then, the terminal is in front again
         wait_for_programs(qemu)
 
         # what is written before the window appears isn't lost
-        qemu.click_dock("notes")
+        qemu.click_taskbar("notes")
         qemu.type("one\n")
-        qemu.click_dock("calculator")
+        qemu.click_taskbar("calculator")
         qemu.type("6*7\n")
-        qemu.click_dock("notes")
+        qemu.click_taskbar("notes")
         qemu.type("two")
         qemu.press("ctrl", "s")
-        qemu.click_dock("terminal")
+        qemu.click_taskbar("terminal")
         wait_for_programs(qemu, "notes", "calcpad")
         check_equal(qemu.run("cat notes.txt"), "one\ntwo")
         qemu.run("rm notes.txt")
@@ -476,14 +477,14 @@ def test_program_windows():
         # a program which doesn't answer stops when its window is closed twice
         qemu.type("fault hang\n")
         time.sleep(0.5)
-        qemu.click_dock("files")  # the desktop works
-        qemu.click_dock("files")
-        qemu.click_dock("terminal")
+        qemu.click_taskbar("files")  # the desktop works
+        qemu.click_taskbar("files")
+        qemu.click_taskbar("terminal")
         wait_for_programs(qemu, "fault")
-        qemu.click_dock("terminal")  # minimizes it
+        qemu.click_taskbar("terminal")  # minimizes it
         for _ in range(2):
-            qemu.click(*find_close_button(300, 252, 4))
-        qemu.click_dock("terminal")
+            qemu.click(*find_close_button(300, 240, 4))
+        qemu.click_taskbar("terminal")
         wait_for_programs(qemu)
         qemu.wait_for_prompt()
         check_equal(qemu.run("meminfo"), before)
@@ -550,49 +551,56 @@ def test_desktop():
             qemu.wait_for_prompt()
 
             # keys only go to the window in front
-            qemu.click_dock("notes")
+            qemu.click_taskbar("notes")
             qemu.type("Written in a window\n")
             qemu.press("ctrl", "s")
             qemu.type("not saved")
-            qemu.click_dock("terminal")
+            qemu.click_taskbar("terminal")
             check_equal(qemu.run("cat notes.txt"), "Written in a window\n")
             qemu.wait_for_prompt()
 
             # Files opens directories and programs: bin, and its first file
-            qemu.click_dock("files")
-            qemu.click(584 + 28 + 108 + 54, 214 + 30)
-            qemu.click(584 + 28 + 54, 214 + 30)
+            qemu.click_taskbar("files")
+            qemu.click(427 + 33 + 108 + 54, 166 + 62 + 30)
+            qemu.click(427 + 33 + 54, 166 + 62 + 30)
             check_contains(qemu.wait_for("\n"), "/bin/")
             qemu.press("ctrl", "c")
 
-            # move the terminal, and find its close button at the new position
+            # move the terminal, and find the button to minimize it at the new position
             time.sleep(0.2)
+            minimize = 990, 78
+            symbol = int.from_bytes(qemu.read_pixel(*minimize), "big")
             qemu.move_mouse(500, 70)
-            close_button = int.from_bytes(qemu.read_pixel(1168 + 10, 82), "big")
             qemu.hold_button(True)
-            qemu.move_mouse(400, 170)
+            qemu.move_mouse(400, 90)
             qemu.hold_button(False)
             qemu.move_mouse(20, 700)
-            qemu.wait_for_pixel(1168 + 10 - 100, 82 + 100, close_button)
+            qemu.wait_for_pixel(minimize[0] - 100, minimize[1] + 20, symbol)
 
-            # the launcher closes when something else is clicked
-            before = qemu.read_pixel(420, 500)
-            qemu.click_dock("launcher")
+            # the start menu closes when something else is clicked
+            before = qemu.read_pixel(420, 700)
+            qemu.click_taskbar("start")
+            time.sleep(0.2)
+            assert qemu.read_pixel(420, 700) != before
             qemu.click(1240, 300)
-            qemu.wait_for_pixel(420, 500, int.from_bytes(before, "big"))
+            qemu.wait_for_pixel(420, 700, int.from_bytes(before, "big"))
 
-            qemu.click_dock("settings")
-            dusk = qemu.read_pixel(1240, 300)
-            qemu.click(612 + 22 + 2 * 174 + 80, 198 + 50)  # the third wallpaper
+            qemu.click_taskbar("settings")
+            waves = qemu.read_pixel(1240, 300)
+            qemu.click(455 + 22 + 80, 146 + 174 + 138 + 50)  # the fourth wallpaper
             deadline = time.monotonic() + 20
-            while (night := qemu.read_pixel(1240, 300)) == dusk and time.monotonic() < deadline:
+            while (night := qemu.read_pixel(1240, 300)) == waves and time.monotonic() < deadline:
                 time.sleep(0.05)
-            assert night != dusk
+            assert night != waves
+            qemu.open_app("theme: graphite")
+            time.sleep(1.5)
+            qemu.move_mouse(20, 700)
+            titles = qemu.read_pixel(640, 754)
 
             # turning off saves the notes
-            qemu.click_dock("power")
+            qemu.open_app("shut down")
             try:
-                qemu.click(470 + 20 + 156 + 72, 574 + 66 + 21)
+                qemu.click(470 + 20 + 156 + 72, 616 + 66 + 21)
             except (ConnectionError, OSError):
                 pass  # it's already off
             qemu.process.wait(timeout=10)
@@ -600,8 +608,147 @@ def test_desktop():
         with Qemu(disk) as qemu:
             qemu.wait_for_prompt()
             check_equal(qemu.run("cat notes.txt"), "Written in a window\nnot saved")
-            check_equal(qemu.run("cat desktop.cfg"), "/pictures/night.jpg")
+            check_equal(qemu.run("cat desktop.cfg"), "/pictures/night.jpg\nGraphite\n")
             check_equal(qemu.read_pixel(1240, 300), night)
+            check_equal(qemu.read_pixel(640, 754), titles)
+
+
+def get_color(qemu, x, y):
+    return int.from_bytes(qemu.read_pixel(x, y), "big")
+
+
+def test_window_management():
+    """Snapping, workspaces and the keyboard shortcuts."""
+    terminal = (900, 600)
+    background = 0x0C0C0E  # of the terminal
+    plate = 0x0E0E10  # of the other windows
+
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        qemu.wait_for_pixel(*terminal, background)
+
+        # another workspace is empty, and the terminal is still in the first one
+        qemu.press("alt", "2")
+        time.sleep(0.2)
+        assert get_color(qemu, *terminal) != background
+        qemu.press("alt", "1")
+        qemu.wait_for_pixel(*terminal, background)
+
+        # take it to the third one
+        qemu.press("alt", "shift", "3")
+        qemu.press("alt", "1")
+        time.sleep(0.2)
+        assert get_color(qemu, *terminal) != background
+        qemu.press("alt", "tab")  # goes to its workspace
+        qemu.wait_for_pixel(*terminal, background)
+        qemu.press("alt", "1")
+
+        # the left half, the right half, everything, and back to the normal size
+        qemu.click_taskbar("monitor")
+        qemu.wait_for_pixel(640, 640, plate)
+        qemu.press("alt", "left")
+        qemu.wait_for_pixel(30, 700, plate)
+        assert get_color(qemu, 1250, 700) != plate
+        qemu.press("alt", "right")
+        qemu.wait_for_pixel(1250, 700, plate)
+        assert get_color(qemu, 30, 700) != plate
+        qemu.press("alt", "up")
+        qemu.wait_for_pixel(30, 700, plate)
+        qemu.wait_for_pixel(1250, 700, plate)
+        qemu.press("alt", "down")
+        qemu.wait_for_pixel(640, 640, plate)
+        assert get_color(qemu, 30, 700) != plate and get_color(qemu, 1250, 700) != plate
+
+        # the same with the mouse, at the border of the screen
+        qemu.move_mouse(500, 90 + 30)
+        qemu.hold_button(True)
+        qemu.move_mouse_by(-600, 100)
+        qemu.hold_button(False)
+        qemu.wait_for_pixel(30, 700, plate)
+        qemu.press("alt", "down")
+
+        # a corner changes the size: 720x560, in the middle
+        qemu.move_mouse(1000 - 4, 656 - 4)
+        qemu.hold_button(True)
+        qemu.move_mouse_by(200, 60)
+        qemu.hold_button(False)
+        qemu.wait_for_pixel(1180, 700, plate)
+        qemu.press("alt", "q")
+        time.sleep(0.2)
+        assert get_color(qemu, 1180, 700) != plate
+
+        # the shortcuts didn't write anything
+        qemu.press("alt", "3")
+        check_equal(qemu.run("echo fine"), "fine\n")
+
+
+def test_start_menu():
+    with Qemu("disk") as qemu:
+        qemu.wait_for_prompt()
+
+        # it runs commands, and finds files in any directory
+        qemu.open_app("echo from the menu")
+        qemu.wait_for("\nfrom the menu\n")
+        qemu.wait_for_prompt()
+        qemu.open_app("primes")
+        qemu.wait_for("2 3 5 7")
+        qemu.wait_for_prompt()
+
+        # it is closed with the same key, and the keys go to the terminal again
+        qemu.press("meta_l")
+        qemu.press("meta_l")
+        check_equal(qemu.run("echo closed"), "closed\n")
+
+        # Monitor stops programs
+        qemu.open_app("mines")
+        time.sleep(0.5)
+        qemu.click_taskbar("terminal")
+        wait_for_programs(qemu, "mines")
+        qemu.click_taskbar("monitor")
+        time.sleep(0.2)
+        qemu.click(1000 - 28 - 35, 96 + 40 + 218 + 19)
+        qemu.click_taskbar("terminal")
+        wait_for_programs(qemu)
+
+
+def test_saved_images():
+    """Screenshots and drawings are valid files, with the right contents."""
+    with tempfile.TemporaryDirectory() as directory:
+        disk = Path(directory) / "disk.raw"
+        shutil.copy(BUILD_DIR / "main_disk.raw", disk)
+
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+            screen = Path(directory) / "screen.ppm"
+            qemu.move_mouse(20, 700)
+            qemu.press("print")
+            time.sleep(4)  # it is a big file
+            check_contains(qemu.run("ls shots"), "shot1.bmp")
+
+            qemu.click_taskbar("paint")
+            time.sleep(0.5)
+            qemu.click(500, 300)
+            qemu.press("ctrl", "s")
+            time.sleep(2)
+            qemu.click_taskbar("terminal")
+            check_contains(qemu.run("ls pictures"), "paint1.bmp")
+            qemu.run("open pictures/paint1.bmp")
+            time.sleep(1)
+            check_equal(qemu.read_pixel(640, 400), b"\xff\xff\xff")
+            qemu.screenshot(screen)
+
+        partition = Path(directory) / "data.img"
+        partition.write_bytes(disk.read_bytes()[(2048 + 16384) * 512:])
+        for name, size, position, color in (
+                ("shots/shot1.bmp", (1280, 800), (900, 600), 0x0C0C0E),
+                ("pictures/paint1.bmp", (640, 440), (500 - 366, 300 - 176), 0x111113)):
+            output = Path(directory) / "image.bmp"
+            output.unlink(missing_ok=True)
+            subprocess.run(["mcopy", "-i", partition, f"::{name}", output], check=True)
+            image = output.read_bytes()
+            check_equal(struct.unpack("<ii", image[18:26]), size)
+            offset = 54 + (size[1] - 1 - position[1]) * size[0] * 3 + position[0] * 3
+            check_equal(int.from_bytes(image[offset:offset + 3], "little"), color)
 
 
 def test_desktop_multitasking():
@@ -610,14 +757,14 @@ def test_desktop_multitasking():
         qemu.wait_for_prompt()
         qemu.type("fault loop\n")
         time.sleep(0.3)
-        qemu.click_dock("notes")
+        qemu.click_taskbar("notes")
         qemu.type("Still working")
         qemu.press("ctrl", "s")
         qemu.press("ctrl", "c")  # it isn't for the program
         time.sleep(0.2)
         assert "^C" not in qemu.output()
 
-        qemu.click_dock("terminal")
+        qemu.click_taskbar("terminal")
         qemu.press("ctrl", "c")
         qemu.wait_for("^C")
         qemu.wait_for_prompt()
@@ -627,10 +774,10 @@ def test_desktop_multitasking():
         qemu.wait_for_prompt()
         qemu.type("open readme.txt\n")
         time.sleep(0.2)
-        qemu.click_dock("terminal")
+        qemu.click_taskbar("terminal")
         qemu.type("crash\n")
         qemu.wait_for("The system has been halted")
-        qemu.wait_for_pixel(1000, 600, 0x15161A)
+        qemu.wait_for_pixel(1000, 600, 0x0C0C0E)
 
 
 def test_persistence():

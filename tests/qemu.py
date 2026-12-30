@@ -19,8 +19,8 @@ KEY_DELAY = 0.005  # seconds
 PROMPT_START = "hilt:"
 PROMPT = "$ "
 
-# from left to right
-DOCK = ["launcher", "terminal", "files", "notes", "pictures", "calculator", "tetris", "settings", "power"]
+# icons of the taskbar, from left to right
+TASKBAR = ["start", "terminal", "files", "notes", "pictures", "paint", "monitor", "calculator", "settings"]
 
 # QEMU names of the keys which aren't letters or digits
 KEY_NAMES = {
@@ -30,9 +30,8 @@ KEY_NAMES = {
 SHIFTED_KEYS = dict(zip('!@#$%^&*()_+:"<>?|', "1234567890-=;',./\\"))
 
 
-def dock_position(name):
-    index = DOCK.index(name)
-    return 378 + 60 * index + 14 * (index > 0) + 14 * (name == "power"), 752
+def taskbar_position(name):
+    return 640 + 44 * (TASKBAR.index(name) - len(TASKBAR) // 2), 776
 
 
 class Qemu:
@@ -131,18 +130,23 @@ class Qemu:
             {"type": "rel", "data": {"axis": axis, "value": value}} for axis, value in (("x", x), ("y", y))])
         time.sleep(0.005)
 
-    def hold_button(self, is_down):
-        self.command("input-send-event", events=[{"type": "btn", "data": {"down": is_down, "button": "left"}}])
+    def hold_button(self, is_down, button="left"):
+        self.command("input-send-event", events=[{"type": "btn", "data": {"down": is_down, "button": button}}])
         time.sleep(0.05)
 
-    def click(self, x, y):
+    def click(self, x, y, button="left"):
         self.move_mouse(x, y)
-        self.hold_button(True)
-        self.hold_button(False)
+        self.hold_button(True, button)
+        self.hold_button(False, button)
 
-    def click_dock(self, name):
-        """Clicks on an icon of the dock, at the bottom of the desktop."""
-        self.click(*dock_position(name))
+    def click_taskbar(self, name):
+        """Clicks on an icon of the taskbar, at the bottom of the desktop."""
+        self.click(*taskbar_position(name))
+
+    def open_app(self, name):
+        """Searches it in the start menu."""
+        self.press("meta_l")
+        self.type(name + "\n")
 
     def read_pixel(self, x, y):
         """Color of a pixel, as 3 bytes."""

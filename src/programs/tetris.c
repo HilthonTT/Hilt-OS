@@ -123,39 +123,42 @@ static int GetLevel(void)
 
 #define TILE 24 // pixels
 #define PADDING 20
+#define TOP 20 // of the board
 #define PANEL_X (PADDING + BOARD_WIDTH * TILE + 20)
 #define PANEL_WIDTH 136
 #define WINDOW_WIDTH (PANEL_X + PANEL_WIDTH + PADDING)
-#define WINDOW_HEIGHT (BOARD_HEIGHT * TILE + PADDING)
+#define WINDOW_HEIGHT (TOP + BOARD_HEIGHT * TILE + PADDING)
 
 static const uint32_t g_WindowColors[PIECE_COUNT] = {
-    0xFF4FC3D9, 0xFFF5B83D, 0xFFA66BE8, 0xFF5CC26E, 0xFFEB5B5B, 0xFF5B84F0, 0xFFFF8A3D};
+    0xFFF4F4F6, 0xFFC4C4CB, 0xFF9C9CA5, 0xFFDCDCE1, 0xFF7F7F88, 0xFF64646C, 0xFFB0B0B8};
 
 static bool g_HasWindow = false;
 
 static void DrawTile(int x, int y, uint32_t color)
 {
   Rect rect = {x + 1, y + 1, TILE - 2, TILE - 2};
-  GFX_FillGradient(rect, CORNERS_All(5), COLOR_Mix(color, 0xFFFFFFFF, 50), color);
+  GFX_FillRounded(rect, 3, color);
+  GFX_DrawOutline(rect, CORNERS_All(3), 0x30000000);
 }
 
 static void DrawBox(int y, const char *label, int number)
 {
   char text[16];
-  Rect rect = {PANEL_X, y, PANEL_WIDTH, 58};
+  Rect rect = {PANEL_X, TOP + y, PANEL_WIDTH, 58};
   snprintf(text, sizeof(text), "%d", number);
   CONTROL_DrawCard(rect, true, true);
-  GFX_DrawText(PANEL_X + 14, y + 9, FONT_SMALL, UI_MUTED, label);
-  GFX_DrawTextRight(PANEL_X + PANEL_WIDTH - 14, y + 25, FONT_TITLE, UI_STRONG, text);
+  GFX_DrawText(PANEL_X + 14, rect.Y + 9, FONT_SMALL, UI_MUTED, label);
+  GFX_DrawTextRight(PANEL_X + PANEL_WIDTH - 14, rect.Y + 25, FONT_TITLE, UI_STRONG, text);
 }
 
 static void DrawWindow(bool isOver)
 {
-  Rect board = {PADDING, 0, BOARD_WIDTH * TILE, BOARD_HEIGHT * TILE};
+  Rect board = {PADDING, TOP, BOARD_WIDTH * TILE, BOARD_HEIGHT * TILE};
   Piece ghost = GetGhost();
   Piece next = {g_NextKind, 0, 0, 0};
 
-  GFX_FillRounded(RECT_Grow(board, 4), 10, UI_FIELD);
+  GFX_FillRounded(RECT_Grow(board, 4), CONTROL_RADIUS, UI_FIELD);
+  GFX_DrawOutline(RECT_Grow(board, 4), CORNERS_All(CONTROL_RADIUS), UI_LINE);
   for (int y = 0; y < BOARD_HEIGHT; y++)
   {
     for (int x = 0; x < BOARD_WIDTH; x++)
@@ -164,22 +167,22 @@ static void DrawWindow(bool isOver)
       int left = board.X + x * TILE;
       if (cell.Kind == CELL_BLOCK)
       {
-        DrawTile(left, y * TILE, g_WindowColors[cell.Piece]);
+        DrawTile(left, board.Y + y * TILE, g_WindowColors[cell.Piece]);
       }
       else if (cell.Kind == CELL_GHOST)
       {
-        GFX_DrawOutline((Rect){left + 2, y * TILE + 2, TILE - 4, TILE - 4}, CORNERS_All(5), 0x90FFFFFF);
+        GFX_DrawOutline((Rect){left + 2, board.Y + y * TILE + 2, TILE - 4, TILE - 4}, CORNERS_All(3), UI_MUTED);
       }
     }
   }
 
-  CONTROL_DrawCard((Rect){PANEL_X, 0, PANEL_WIDTH, 112}, true, true);
-  GFX_DrawText(PANEL_X + 14, 9, FONT_SMALL, UI_MUTED, "Next");
+  CONTROL_DrawCard((Rect){PANEL_X, TOP, PANEL_WIDTH, 112}, true, true);
+  GFX_DrawText(PANEL_X + 14, TOP + 9, FONT_SMALL, UI_MUTED, "Next");
   for (int i = 0; i < PIECE_SIZE * PIECE_SIZE; i++)
   {
     if (HasBlock(&next, i % PIECE_SIZE, i / PIECE_SIZE))
     {
-      DrawTile(PANEL_X + (PANEL_WIDTH - PIECE_SIZE * TILE) / 2 + i % PIECE_SIZE * TILE, 34 + i / PIECE_SIZE * TILE,
+      DrawTile(PANEL_X + (PANEL_WIDTH - PIECE_SIZE * TILE) / 2 + i % PIECE_SIZE * TILE, TOP + 34 + i / PIECE_SIZE * TILE,
                g_WindowColors[g_NextKind]);
     }
   }
@@ -190,16 +193,16 @@ static void DrawWindow(bool isOver)
   static const char *const help[][2] = {{"Left, right", "move"}, {"Up", "turn"}, {"Down", "faster"}, {"Space", "drop"}, {"Q", "quit"}};
   for (int i = 0; i < (int)SIZE(help); i++)
   {
-    GFX_DrawText(PANEL_X + 14, 346 + i * 22, FONT_SMALL, UI_TEXT, help[i][0]);
-    GFX_DrawTextRight(PANEL_X + PANEL_WIDTH - 14, 346 + i * 22, FONT_SMALL, UI_MUTED, help[i][1]);
+    GFX_DrawText(PANEL_X + 14, TOP + 346 + i * 22, FONT_SMALL, UI_TEXT, help[i][0]);
+    GFX_DrawTextRight(PANEL_X + PANEL_WIDTH - 14, TOP + 346 + i * 22, FONT_SMALL, UI_MUTED, help[i][1]);
   }
 
   if (isOver)
   {
-    Rect message = {board.X + 20, 180, board.Width - 40, 110};
-    GFX_FillRounded(RECT_Grow(board, 4), 10, 0x90000000);
-    GFX_FillRounded(message, 16, 0xF0222327);
-    GFX_DrawOutline(message, CORNERS_All(16), UI_OUTLINE);
+    Rect message = {board.X + 20, TOP + 180, board.Width - 40, 110};
+    GFX_FillRounded(RECT_Grow(board, 4), CONTROL_RADIUS, 0x90000000);
+    GFX_FillRounded(message, WINDOW_RADIUS, UI_PLATE);
+    GFX_DrawOutline(message, CORNERS_All(WINDOW_RADIUS), UI_LINE);
     GFX_DrawTextCentered((Rect){message.X, message.Y + 20, message.Width, 28}, FONT_TITLE, UI_STRONG, "Game over");
     GFX_DrawTextCentered((Rect){message.X, message.Y + 62, message.Width, 20}, FONT_SMALL, UI_MUTED, "Enter: play again");
   }
@@ -451,11 +454,10 @@ static void PlayInWindow(void)
 {
   while (Play())
   {
-    DrawWindow(true);
-
     int key;
     do
     {
+      DrawWindow(true); // again and again, because the colors can change
       key = WaitForKey(1000);
       if (key == 'q' || key == KEY_ESCAPE)
       {
