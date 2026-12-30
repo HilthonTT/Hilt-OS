@@ -1,66 +1,51 @@
 #!/bin/bash
 
-set -e
+# Creates a bootable hard disk with a single partition. Stage 2 is in the unused
+# space between the partition table and the partition.
 
-TARGET=$1
-SIZE=$2
+set -euo pipefail
 
-STAGE1_STAGE2_LOCATION_OFFSET=480
-
-DISK_SECTOR_COUNT=$(( (${SIZE} + 511 ) / 512 ))
-
-DISK_PART1_BEGIN=2048
-DISK_PART1_END=$(( ${DISK_SECTOR_COUNT} - 1 ))
-
-# generate image file
-echo "Generating disk image ${TARGET} (${DISK_SECTOR_COUNT} sectors)..."
-dd if=/dev/zero of=$TARGET bs=512 count=${DISK_SECTOR_COUNT} >/dev/null
-
-# create partition table
-echo "Creating partition..."
-parted -s $TARGET mklabel msdos
-parted -s $TARGET mkpart primary ${DISK_PART1_BEGIN}s ${DISK_PART1_END}s
-parted -s $TARGET set 1 boot on
-
-STAGE2_SIZE=$(stat -c%s ${BUILD_DIR}/stage2.bin)
-echo ${STAGE2_SIZE}
-STAGE2_SECTORS=$(( ( ${STAGE2_SIZE} + 511 ) / 512 ))
-echo ${STAGE2_SECTORS}
-
-if [ ${STAGE2_SECTORS} \> $(( ${DISK_PART1_BEGIN} - 1 )) ]; then
-    echo "Stage2 too big!!!"
-    exit 2
+if [ $# -ne 2 ]; then
+    echo "Usage: $0 <image> <size in bytes>" >&2
+    exit 1
 fi
 
-dd if=${BUILD_DIR}/stage2.bin of=$TARGET conv=notrunc bs=512 seek=1 #>/dev/null
+source "$(dirname "$0")/image_common.sh"
 
-# create loopback device
-DEVICE=$(losetup -fP --show ${TARGET})
-echo "Created loopback device ${DEVICE}"
-TARGET_PARTITION="${DEVICE}p1"
+TARGET=$1
+DISK_SECTORS=$(( ($2 + SECTOR_SIZE - 1) / SECTOR_SIZE ))
+PARTITION=$TARGET.partition
+PARTITION_LBA=2048
+PARTITION_SECTORS=$(( DISK_SECTORS - PARTITION_LBA ))
+STAGE2_LBA=1
+STAGE2_SECTORS=$(file_sectors "$BUILD_DIR/stage2.bin")
 
-# create file system
-echo "Formatting ${TARGET_PARTITION}..."
-mkfs.fat -n "NBOS" $TARGET_PARTITION >/dev/null
+if (( STAGE2_LBA + STAGE2_SECTORS > PARTITION_LBA )); then
+    echo "Stage 2 is too big!" >&2
+    exit 1
+fi
 
-# install bootloader
-echo "Installing bootloader on ${TARGET_PARTITION}..."
-dd if=${BUILD_DIR}/stage1.bin of=$TARGET_PARTITION conv=notrunc bs=1 count=3 2>&1 >/dev/null
-dd if=${BUILD_DIR}/stage1.bin of=$TARGET_PARTITION conv=notrunc bs=1 seek=90 skip=90 2>&1 >/dev/null
+# don't leave a broken image behind if something fails
+trap 'rm -f "$TARGET"' ERR
+trap 'rm -f "$PARTITION"' EXIT
 
-# write lba address of stage2 to bootloader
-echo "01 00 00 00" | xxd -r -p | dd of=$TARGET_PARTITION conv=notrunc bs=1 seek=$STAGE1_STAGE2_LOCATION_OFFSET
-printf "%x" ${STAGE2_SECTORS} | xxd -r -p | dd of=$TARGET_PARTITION conv=notrunc bs=1 seek=$(( $STAGE1_STAGE2_LOCATION_OFFSET + 4 ))
+# create partition table
+rm -f "$TARGET" "$PARTITION"
+truncate -s $(( DISK_SECTORS * SECTOR_SIZE )) "$TARGET"
+parted -s "$TARGET" \
+    mklabel msdos \
+    mkpart primary fat16 ${PARTITION_LBA}s $(( DISK_SECTORS - 1 ))s \
+    set 1 boot on
 
-# copy files
-echo "Copying files to ${TARGET_PARTITION} (mounted on /tmp/nbos)..."
-mkdir -p /tmp/nbos
-mount ${TARGET_PARTITION} /tmp/nbos
-cp ${BUILD_DIR}/kernel.bin /tmp/nbos
-cp test.txt /tmp/nbos
-mkdir /tmp/nbos/test
-cp test.txt /tmp/nbos/test
-umount /tmp/nbos
+# this must not overwrite the partition table, which starts at offset 446
+write_at "$TARGET" 0 <"$BUILD_DIR/mbr.bin"
+dd if="$BUILD_DIR/stage2.bin" of="$TARGET" bs=$SECTOR_SIZE seek=$STAGE2_LBA conv=notrunc status=none
 
-# destroy loopback device
-losetup -d ${DEVICE}
+# create the partition in its own file, so there is no need for a loopback device
+# (and root access); -h tells the bootloader where it starts
+truncate -s $(( PARTITION_SECTORS * SECTOR_SIZE )) "$PARTITION"
+mkfs.fat -h $PARTITION_LBA -n "NBOS" "$PARTITION" >/dev/null
+install_stage1 "$PARTITION" $STAGE2_LBA "$STAGE2_SECTORS"
+copy_boot_files "$PARTITION"
+
+dd if="$PARTITION" of="$TARGET" bs=$SECTOR_SIZE seek=$PARTITION_LBA conv=notrunc,sparse status=none

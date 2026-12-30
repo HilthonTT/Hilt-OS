@@ -1,98 +1,83 @@
-#include <stdint.h>
-#include "stdio.h"
-#include "x86.h"
 #include "disk.h"
-#include "fat.h"
-#include "memdefs.h"
-#include "memory.h"
-#include "vbe.h"
+#include "memdetect.h"
+#include "stdio.h"
+#include <boot/bootparams.h>
+#include <fat/fat.h>
 
-uint8_t *KernelLoadBuffer = (uint8_t *)MEMORY_LOAD_KERNEL;
-uint8_t *Kernel = (uint8_t *)MEMORY_KERNEL_ADDR;
+#define KERNEL_PATH "/kernel.bin"
+#define KERNEL_MAX_SIZE (RAMDISK_LOAD_ADDR - KERNEL_LOAD_ADDR)
+#define RAMDISK_PATH "/initrd.img"
+#define RAMDISK_MAX_SIZE 0x00400000
 
-typedef void (*KernelStart)();
+typedef void __attribute__((cdecl)) (*KernelEntry)(const BootParams *params);
 
-#define COLOR(r, g, b) ((b) | (g << 8) | (r << 16))
+// The kernel makes its own copy, before it reuses this memory
+static BootParams g_BootParams;
 
-void __attribute__((cdecl)) start(uint16_t bootDrive)
+// static, to keep them off our small stack
+static DISK g_Disk;
+static FAT_Volume g_Volume;
+static FAT_File g_File;
+
+static bool LoadFile(const char *path, uint32_t address, uint32_t maxSize)
+{
+  printf("Loading %s...\n", path);
+
+  if (!FAT_Open(&g_Volume, path, &g_File) || g_File.IsDirectory)
+  {
+    printf("%s not found!\n", path);
+    return false;
+  }
+
+  if (g_File.Size == 0 || g_File.Size > maxSize)
+  {
+    printf("%s has an invalid size: %u bytes!\n", path, (unsigned)g_File.Size);
+    return false;
+  }
+
+  if (FAT_Read(&g_File, g_File.Size, (void *)address) != g_File.Size)
+  {
+    printf("Failed to read %s!\n", path);
+    return false;
+  }
+
+  return true;
+}
+
+// Returns only if something went wrong; the caller halts
+void __attribute__((cdecl)) Stage2Main(uint32_t bootDrive, uint32_t partitionLba)
 {
   clrscr();
 
-  DISK disk;
-  if (!DISK_Initialize(&disk, bootDrive))
+  if (!DISK_Initialize(&g_Disk, bootDrive, partitionLba))
   {
-    printf("Disk init error\r\n");
-    goto end;
+    printf("Disk init error!\n");
+    return;
   }
 
-  if (!FAT_Initialize(&disk))
+  if (!FAT_Mount(&g_Volume, DISK_ReadSectors, &g_Disk))
   {
-    printf("FAT init error\r\n");
-    goto end;
+    printf("FAT init error!\n");
+    return;
   }
 
-  // load kernel
-  FAT_File *fd = FAT_Open(&disk, "/kernel.bin");
-  uint32_t read;
-  uint8_t *kernelBuffer = Kernel;
-  while ((read = FAT_Read(&disk, fd, MEMORY_LOAD_SIZE, KernelLoadBuffer)))
+  if (!Memory_Detect(&g_BootParams))
   {
-    memcpy(kernelBuffer, KernelLoadBuffer, read);
-    kernelBuffer += read;
+    printf("Memory detection failed!\n");
+    return;
   }
-  FAT_Close(fd);
 
-  // const int desiredWidth = 1024;
-  // const int desiredHeight = 768;
-  // const int desiredBpp = 32;
-  // uint16_t pickedMode = 0xffff;
+  if (!LoadFile(KERNEL_PATH, KERNEL_LOAD_ADDR, KERNEL_MAX_SIZE) ||
+      !LoadFile(RAMDISK_PATH, RAMDISK_LOAD_ADDR, RAMDISK_MAX_SIZE))
+  {
+    return;
+  }
 
-  // // Initialize graphics
-  // VbeInfoBlock *info = (VbeInfoBlock *)MEMORY_VESA_INFO;
-  // VbeModeInfo *modeInfo = (VbeModeInfo *)MEMORY_MODE_INFO;
-  // if (VBE_GetControllerInfo(info))
-  // {
-  //   uint16_t *mode = (uint16_t *)(info->VideoModePtr);
-  //   for (int i = 0; mode[i] != 0xFFFF; i++)
-  //   {
-  //     if (!VBE_GetModeInfo(mode[i], modeInfo))
-  //     {
-  //       printf("Can't get mode info %x :(\n", mode[i]);
-  //       continue;
-  //     }
-  //     bool hasFB = (modeInfo->attributes & 0x90) == 0x90;
+  g_BootParams.Magic = BOOT_MAGIC;
+  g_BootParams.BootDrive = bootDrive;
+  g_BootParams.RamdiskAddress = RAMDISK_LOAD_ADDR;
+  g_BootParams.RamdiskSize = g_File.Size;
 
-  //     if (hasFB && modeInfo->width == desiredWidth && modeInfo->height == desiredHeight && modeInfo->bpp == desiredBpp)
-  //     {
-  //       pickedMode = mode[i];
-  //       break;
-  //     }
-  //   }
-
-  //   if (pickedMode != 0xFFFF && VBE_SetMode(pickedMode))
-  //   {
-  //     uint32_t *fb = (uint32_t *)(modeInfo->framebuffer);
-  //     int w = modeInfo->width;
-  //     int h = modeInfo->height;
-  //     for (int y = 0; y < h; y++)
-  //     {
-  //       for (int x = 0; x < w; x++)
-  //       {
-  //         fb[y * modeInfo->pitch / 4 + x] = COLOR(x, y, x + y);
-  //       }
-  //     }
-  //   }
-  // }
-  // else
-  // {
-  //   printf("No VBE extensions :(\n");
-  // }
-
-  // execute kernel
-  KernelStart kernelStart = (KernelStart)Kernel;
-  kernelStart();
-
-end:
-  for (;;)
-    ;
+  KernelEntry kernelEntry = (KernelEntry)KERNEL_LOAD_ADDR;
+  kernelEntry(&g_BootParams);
 }

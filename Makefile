@@ -1,45 +1,59 @@
 include build_scripts/config.mk
 
-.PHONY: all floppy_image kernel bootloader clean always tools_fat
+.PHONY: all floppy_image disk_image kernel bootloader mbr stage1 stage2 tools_fat \
+	run run_disk debug clean always
 
-all: floppy_image tools_fat
+all: floppy_image disk_image tools_fat
 
 include build_scripts/toolchain.mk
+
+IMAGE_FILES = $(BUILD_DIR)/stage1.bin $(BUILD_DIR)/stage2.bin $(BUILD_DIR)/kernel.bin $(BUILD_DIR)/initrd.img
+IMAGE_COMMON = build_scripts/image_common.sh
 
 #
 # Floppy image
 #
 floppy_image: $(BUILD_DIR)/main_floppy.img
 
-$(BUILD_DIR)/main_floppy.img: bootloader kernel
+$(BUILD_DIR)/main_floppy.img: $(IMAGE_FILES) build_scripts/make_floppy_image.sh $(IMAGE_COMMON)
 	@./build_scripts/make_floppy_image.sh $@
-	@echo "--> Created: " $@
-
+	@echo "--> Created:  main_floppy.img"
 
 #
 # Disk image
 #
 disk_image: $(BUILD_DIR)/main_disk.raw
 
-$(BUILD_DIR)/main_disk.raw: bootloader kernel
+$(BUILD_DIR)/main_disk.raw: $(BUILD_DIR)/mbr.bin $(IMAGE_FILES) build_scripts/make_disk_image.sh $(IMAGE_COMMON)
 	@./build_scripts/make_disk_image.sh $@ $(MAKE_DISK_SIZE)
-	@echo "--> Created: " $@
+	@echo "--> Created:  main_disk.raw"
 
+#
+# Ramdisk with the contents of rootfs/
+#
+$(BUILD_DIR)/initrd.img: $(shell find rootfs) build_scripts/make_initrd.sh | always
+	@./build_scripts/make_initrd.sh $@ rootfs
+	@echo "--> Created:  initrd.img"
 
 #
 # Bootloader
 #
-bootloader: stage1 stage2
+bootloader: mbr stage1 stage2
+
+mbr: $(BUILD_DIR)/mbr.bin
+
+$(BUILD_DIR)/mbr.bin: always
+	@$(MAKE) --no-print-directory -C src/bootloader/mbr
 
 stage1: $(BUILD_DIR)/stage1.bin
 
 $(BUILD_DIR)/stage1.bin: always
-	@$(MAKE) -C src/bootloader/stage1 BUILD_DIR=$(abspath $(BUILD_DIR))
+	@$(MAKE) --no-print-directory -C src/bootloader/stage1
 
 stage2: $(BUILD_DIR)/stage2.bin
 
 $(BUILD_DIR)/stage2.bin: always
-	@$(MAKE) -C src/bootloader/stage2 BUILD_DIR=$(abspath $(BUILD_DIR))
+	@$(MAKE) --no-print-directory -C src/bootloader/stage2
 
 #
 # Kernel
@@ -47,15 +61,25 @@ $(BUILD_DIR)/stage2.bin: always
 kernel: $(BUILD_DIR)/kernel.bin
 
 $(BUILD_DIR)/kernel.bin: always
-	@$(MAKE) -C src/kernel BUILD_DIR=$(abspath $(BUILD_DIR))
+	@$(MAKE) --no-print-directory -C src/kernel
 
 #
 # Tools
 #
-tools_fat: $(BUILD_DIR)/tools/fat
-$(BUILD_DIR)/tools/fat: always
-	@mkdir -p $(BUILD_DIR)/tools
-	@$(MAKE) -C tools/fat BUILD_DIR=$(abspath $(BUILD_DIR))
+tools_fat: always
+	@$(MAKE) --no-print-directory -C tools/fat
+
+#
+# Run
+#
+run: floppy_image
+	@./scripts/run.sh floppy
+
+run_disk: disk_image
+	@./scripts/run.sh disk
+
+debug: floppy_image
+	@./scripts/debug.sh
 
 #
 # Always
@@ -67,7 +91,4 @@ always:
 # Clean
 #
 clean:
-	@$(MAKE) -C src/bootloader/stage1 BUILD_DIR=$(abspath $(BUILD_DIR)) clean
-	@$(MAKE) -C src/bootloader/stage2 BUILD_DIR=$(abspath $(BUILD_DIR)) clean
-	@$(MAKE) -C src/kernel BUILD_DIR=$(abspath $(BUILD_DIR)) clean
-	@rm -rf $(BUILD_DIR)/*
+	@rm -rf $(BUILD_DIR)

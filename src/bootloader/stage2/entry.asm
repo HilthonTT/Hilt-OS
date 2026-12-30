@@ -1,3 +1,9 @@
+;
+; Stage 2 entry point. Stage 1 jumps here in real mode, with:
+;   - dl:  BIOS drive number
+;   - esi: LBA of the file system we booted from
+;
+
 bits 16
 
 section .entry
@@ -5,14 +11,15 @@ section .entry
 extern __bss_start
 extern __end
 
-extern start
+extern Stage2Main
 global entry
 
 entry:
     cli
 
-    ; save boot drive
+    ; save boot drive and partition
     mov [g_BootDrive], dl
+    mov [g_PartitionLba], esi
 
     ; setup stack
     mov ax, ds
@@ -35,12 +42,15 @@ entry:
 .pmode:
     ; we are now in protected mode!
     [bits 32]
-    
+
     ; 6 - setup segment registers
     mov ax, 0x10
     mov ds, ax
+    mov es, ax
+    mov fs, ax
+    mov gs, ax
     mov ss, ax
-   
+
     ; clear bss (uninitialized data)
     mov edi, __bss_start
     mov ecx, __end
@@ -49,14 +59,16 @@ entry:
     cld
     rep stosb
 
-    ; expect boot drive in dl, send it as argument to cstart function
-    xor edx, edx
-    mov dl, [g_BootDrive]
+    ; void Stage2Main(uint32_t bootDrive, uint32_t partitionLba)
+    push dword [g_PartitionLba]
+    movzx edx, byte [g_BootDrive]
     push edx
-    call start
+    call Stage2Main
 
+.halt:
     cli
     hlt
+    jmp .halt
 
 
 EnableA20:
@@ -118,15 +130,12 @@ LoadGDT:
     ret
 
 
-
 KbdControllerDataPort               equ 0x60
 KbdControllerCommandPort            equ 0x64
 KbdControllerDisableKeyboard        equ 0xAD
 KbdControllerEnableKeyboard         equ 0xAE
 KbdControllerReadCtrlOutputPort     equ 0xD0
 KbdControllerWriteCtrlOutputPort    equ 0xD1
-
-ScreenBuffer                        equ 0xB8000
 
 g_GDT:      ; NULL descriptor
             dq 0
@@ -166,4 +175,5 @@ g_GDT:      ; NULL descriptor
 g_GDTDesc:  dw g_GDTDesc - g_GDT - 1    ; limit = size of GDT
             dd g_GDT                    ; address of GDT
 
-g_BootDrive: db 0
+g_BootDrive:    db 0
+g_PartitionLba: dd 0

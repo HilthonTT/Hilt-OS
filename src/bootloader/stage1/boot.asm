@@ -1,13 +1,23 @@
+;
+; Stage 1: the boot sector.
+;
+; Loads stage 2 from the disk locations listed in stage2_location (filled in by
+; the image build scripts) and jumps to it with:
+;   - dl:  BIOS drive number
+;   - esi: LBA of the file system this boot sector belongs to
+;
+
 org 0x7C00
 bits 16
-
 
 %define ENDL 0x0D, 0x0A
 
 
 ;
-; FAT12 header
-; 
+; FAT header
+; These are only placeholders: when the image is created, mkfs.fat writes the
+; real values. The space up to offset 90 is reserved for the larger FAT32 header.
+;
 jmp short start
 nop
 
@@ -40,14 +50,19 @@ times 90-($-$$) db 0
 ;
 
 start:
+    cli                         ; no interrupts until the stack is valid
+    cld
+
     ; setup data segments
-    mov ax, 0           ; can't set ds/es directly
+    mov ax, 0                   ; can't set ds/es directly
     mov ds, ax
     mov es, ax
     
     ; setup stack
     mov ss, ax
     mov sp, 0x7C00              ; stack grows downwards from where we are loaded in memory
+
+    sti
 
     ; some BIOSes might start us at 07C0:0000 instead of 0000:7C00, make sure we are in the
     ; expected location
@@ -57,9 +72,8 @@ start:
 
 .after:
 
-    ; read something from floppy disk
     ; BIOS should set DL to drive number
-    mov [ebr_drive_number], dl
+    mov [boot_drive], dl
 
     ; show loading message
     mov si, msg_loading
@@ -68,6 +82,7 @@ start:
     ; check extensions present
     mov ah, 0x41
     mov bx, 0x55AA
+    mov dl, [boot_drive]
     stc
     int 13h
 
@@ -91,29 +106,34 @@ start:
 
     mov bx, STAGE2_LOAD_OFFSET
 
-.loop:
+    mov dl, [boot_drive]
+
+.next_range:
+    ; each range is a 32-bit LBA and an 8-bit sector count; LBA 0 ends the list
     mov eax, [si]
-    add si, 4
-    mov cl, [si]
-    inc si
+    mov cl, [si + 4]
+    add si, 5
 
-    cmp eax, 0
-    je .read_finish
+    test eax, eax
+    jz .read_finish
 
+    ; Read one sector at a time. Without the disk extensions a single read can't
+    ; cross a track boundary, and this way we never have to care about it.
+.next_sector:
     call disk_read
+    inc eax
 
-    xor ch, ch
-    shl cx, 5
-    mov di, es
-    add di, cx
+    mov di, es                          ; advance by one sector (512 bytes = 32 paragraphs)
+    add di, 32
     mov es, di
 
-    jmp .loop
+    dec cl
+    jnz .next_sector
+    jmp .next_range
 
 .read_finish:
-    
-    ; jump to our kernel
-    mov dl, [ebr_drive_number]          ; boot device in dl
+    ; jump to stage2
+    mov esi, [bdb_hidden_sectors]       ; dl already contains the boot drive
 
     mov ax, STAGE2_LOAD_SEGMENT         ; set segment registers
     mov ds, ax
@@ -121,34 +141,19 @@ start:
 
     jmp STAGE2_LOAD_SEGMENT:STAGE2_LOAD_OFFSET
 
-    jmp wait_key_and_reboot             ; should never happen
-
-    cli                                 ; disable interrupts, this way CPU can't get out of "halt" state
-    hlt
-
 
 ;
 ; Error handlers
 ;
 
-floppy_error:
+read_error:
     mov si, msg_read_failed
     call puts
-    jmp wait_key_and_reboot
-
-kernel_not_found_error:
-    mov si, msg_stage2_not_found
-    call puts
-    jmp wait_key_and_reboot
 
 wait_key_and_reboot:
     mov ah, 0
     int 16h                     ; wait for keypress
     jmp 0FFFFh:0                ; jump to beginning of BIOS, should reboot
-
-.halt:
-    cli                         ; disable interrupts, this way CPU can't get out of "halt" state
-    hlt
 
 
 ;
@@ -176,7 +181,7 @@ puts:
 .done:
     pop bx
     pop ax
-    pop si    
+    pop si
     ret
 
 ;
@@ -220,10 +225,9 @@ lba_to_chs:
 
 
 ;
-; Reads sectors from a disk
+; Reads a sector from a disk
 ; Parameters:
 ;   - eax: LBA address
-;   - cl: number of sectors to read (up to 128)
 ;   - dl: drive number
 ;   - es:bx: memory address where to store read data
 ;
@@ -243,7 +247,6 @@ disk_read:
     mov [extensions_dap.lba], eax
     mov [extensions_dap.segment], es
     mov [extensions_dap.offset], bx
-    mov [extensions_dap.count], cl
 
     mov ah, 0x42
     mov si, extensions_dap
@@ -251,11 +254,8 @@ disk_read:
     jmp .retry
 
 .no_disk_extensions:
-    push cx                             ; temporarily save CL (number of sectors to read)
     call lba_to_chs                     ; compute CHS
-    pop ax                              ; AL = number of sectors to read
-    
-    mov ah, 02h
+    mov ax, 0201h                       ; ah = read sectors, al = number of sectors
     mov di, 3                           ; retry count
 
 .retry:
@@ -269,12 +269,10 @@ disk_read:
     call disk_reset
 
     dec di
-    test di, di
     jnz .retry
 
-.fail:
     ; all attempts are exhausted
-    jmp floppy_error
+    jmp read_error
 
 .done:
     popa
@@ -284,7 +282,7 @@ disk_read:
     pop dx
     pop cx
     pop bx
-    pop eax                            ; restore registers modified
+    pop eax                             ; restore registers modified
     ret
 
 
@@ -298,34 +296,30 @@ disk_reset:
     mov ah, 0
     stc
     int 13h
-    jc floppy_error
+    jc read_error
     popa
     ret
 
 
 msg_loading:            db 'Loading...', ENDL, 0
 msg_read_failed:        db 'Read from disk failed!', ENDL, 0
-msg_stage2_not_found:   db 'STAGE2.BIN file not found!', ENDL, 0
-file_stage2_bin:        db 'STAGE2  BIN'
 
+boot_drive:             db 0
 have_extensions:        db 0
 extensions_dap:
     .size:              db 10h
                         db 0
-    .count:             dw 0
+    .count:             dw 1
     .offset:            dw 0
     .segment:           dw 0
     .lba:               dq 0
 
-
-
 STAGE2_LOAD_SEGMENT     equ 0x0
-STAGE2_LOAD_OFFSET      equ 0x500
+STAGE2_LOAD_OFFSET      equ 0x500       ; must match src/bootloader/stage2/linker.ld
 
+; must match STAGE2_LOCATION_OFFSET in build_scripts/image_common.sh
 times 510-30-($-$$) db 0
 
 stage2_location:        times 30 db 0
 
 dw 0AA55h
-
-buffer:
