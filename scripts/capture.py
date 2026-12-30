@@ -157,7 +157,7 @@ def capture_desktop():
             mouse.click(470, 180)  # Home
             mouse.click(666, 344)  # readme.txt
             time.sleep(1)
-            mouse.drag(800, 146, 700, 200)
+            mouse.drag(620, 132, 560, 190)
             mouse.click_dock("notes")
             mouse.click_dock("files")
             mouse.click_dock("files")
@@ -165,7 +165,7 @@ def capture_desktop():
             mouse.click_dock("calculator")
             type_slowly(qemu, "(12+30)*100")
             time.sleep(0.3)
-            mouse.click(1012, 588)  # =
+            mouse.click(774, 586)  # =
             time.sleep(0.6)
             mouse.click_dock("calculator")
 
@@ -175,17 +175,20 @@ def capture_desktop():
                 time.sleep(1.4)
             mouse.click_dock("settings")
 
+            mouse.click_dock("terminal")
+            type_slowly(qemu, "life\n")
+            time.sleep(0.5)
             mouse.click_dock("launcher")
             time.sleep(0.6)
             mouse.click(400, 626)  # Tetris
             time.sleep(0.5)
+            mouse.drag(600, 162, 230, 120)  # both can be seen
             for keys in (["left"] * 4, ["right"] * 4, ["left"], ["up", "right", "right"], []):
                 for key in keys:
                     qemu.press(key, delay=0.06)
                 qemu.press("spc")
                 time.sleep(0.5)
-            qemu.type("q")
-            time.sleep(1.5)
+            time.sleep(1)
 
 
 def capture_screenshots():
@@ -205,7 +208,7 @@ def capture_screenshots():
         qemu.click_dock("calculator")
         qemu.type("12*(3+4)\n")
         mouse = Mouse(qemu)
-        mouse.drag(860, 175, 1050, 205)
+        mouse.drag(600, 142, 1010, 205)
         mouse.go(870, 640)
         take_screenshot(qemu, "desktop")
         qemu.click_dock("calculator")
@@ -223,7 +226,7 @@ def capture_screenshots():
         time.sleep(1.5)
         qemu.click_dock("settings")
         qemu.click_dock("notes")
-        qemu.type("Ideas for Hilt OS\n\n- write a network driver\n- run more than one program\n- beat my Tetris record")
+        qemu.type("Ideas for Hilt OS\n\n- write a network driver\n- use more than one processor\n- beat my Tetris record")
         qemu.press("ctrl", "s")
         time.sleep(1.2)
         take_screenshot(qemu, "forest")
@@ -233,6 +236,28 @@ def capture_screenshots():
         qemu.type("crash\n")
         qemu.wait_for("The system has been halted")
         take_screenshot(qemu, "panic")
+
+
+def capture_programs():
+    """Several programs at the same time."""
+    with Qemu("disk") as qemu:
+        qemu.wait_for_prompt()
+        qemu.type("life\n")
+        qemu.click_dock("tetris")
+        time.sleep(0.5)
+        mouse = Mouse(qemu)
+        mouse.drag(600, 100, 240, 60)
+        for keys in (["left"] * 4, ["right"] * 4, ["left"], ["up", "right", "right"], ["left"] * 2, ["up"]):
+            for key in keys:
+                qemu.press(key, delay=0.03)
+            qemu.press("spc")
+            time.sleep(0.1)
+        qemu.click_dock("calculator")
+        qemu.type("6*7\n")
+        mouse = Mouse(qemu)
+        mouse.drag(620, 174, 1000, 220)
+        mouse.go(870, 640)
+        take_screenshot(qemu, "programs")
 
 
 def capture_text_mode():
@@ -333,6 +358,7 @@ def capture_snake():
 CAPTURES = {
     "desktop": capture_desktop,
     "screenshots": capture_screenshots,
+    "programs": capture_programs,
     "text_mode": capture_text_mode,
     "gradient": capture_gradient,
     "snake": capture_snake,

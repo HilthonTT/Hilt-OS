@@ -16,7 +16,7 @@ and continues from there. This is a learning project.
 | ![Settings, with the night wallpaper](docs/images/night.png) | ![Notes, with the forest wallpaper](docs/images/forest.png) |
 | ![Writing a BASIC program](docs/images/basic.gif) | ![Snake](docs/images/snake.gif) |
 | ![Launcher](docs/images/launcher.png) | ![Graphics demo](docs/images/gradient.gif) |
-| ![Kernel panic](docs/images/panic.png) |
+| ![Several programs at the same time](docs/images/programs.png) | ![Kernel panic](docs/images/panic.png) |
 
 ## Features
 
@@ -25,12 +25,15 @@ and continues from there. This is a learning project.
   the settings
 - **Wallpapers**: the landscapes are made by
   [a program in this repository](tools/wallpaper/main.c), and any JPEG image can be used
-- **Programs** in user mode (ring 3), loaded from ELF files. Each one can only use its
-  own memory: if it crashes, the rest of the system continues. Ctrl+C stops it
+- **Programs** in user mode (ring 3), loaded from ELF files. Up to 16 run at the same time,
+  with a fair share of the processor. Each one can only use its own memory: if it
+  crashes, the others continue
+- **Programs with windows**, like Tetris, the calculator and the notes: they send a list of
+  shapes to the desktop, which draws them, and receive clicks and keys
 - **Files** are saved on the hard disk, in a FAT16 partition with the contents of
   [`rootfs/`](rootfs). From a floppy, they are only kept in memory
-- **Shell** with line editing, history, completion of names (Tab), pipes (`|`), and
-  saving the output to a file (`>` and `>>`)
+- **Shell** with line editing, history, completion of names (Tab), pipes (`|`),
+  saving the output to a file (`>` and `>>`), and programs in the background (`&`)
 - **Memory protection**: the code of the kernel is read-only, and programs can't
   access anything of the kernel
 - **Drivers**: ATA hard disks, PS/2 keyboard and mouse, framebuffer, timer (PIT), real
@@ -46,6 +49,7 @@ and continues from there. This is a learning project.
 | `touch`, `mkdir`, `cp`, `mv`, `rm` | Change the files |
 | `echo`, `calc`, `date`, `history`, `clear`, `help` | Tools |
 | `sysinfo`, `meminfo`, `uptime` | Show information about the system |
+| `ps`, `kill` | Show the programs which are running, and stop them. Ctrl+C stops the one in the foreground |
 | `crash` | Divide by zero in the kernel, to see a kernel panic |
 | `reboot`, `shutdown` | `shutdown` only works in virtual machines, because there is no ACPI driver |
 | `snake`, `gradient` | A game and a graphics demo |
@@ -55,14 +59,17 @@ and continues from there. This is a learning project.
 | `basic` | BASIC interpreter: `basic` is interactive, `basic file.bas` runs a file |
 | `grep`, `sort`, `wc` | Work with text, from a file or a pipe |
 | `tetris`, `life` | Tetris, and Conway's Game of Life |
+| `notes`, `calcpad` | The notes and the calculator of the desktop |
 | `fault` | Breaks the rules in different ways, to show the memory protection |
 | `hello` | A minimal example |
 
 ### Limitations
 
-It runs one program at a time. File names have up to 8 characters, plus 3 for the
-extension. There is no network, sound or USB driver (USB keyboards and mice only work if
-the BIOS emulates PS/2 ones). It is tested in QEMU and Bochs, not on real computers.
+It only uses one processor. The kernel can't be interrupted by other programs while it
+does something for one of them, for example reading a big file. File names have up to 8
+characters, plus 3 for the extension. There is no network, sound or USB driver (USB
+keyboards and mice only work if the BIOS emulates PS/2 ones). It is tested in QEMU and
+Bochs, not on real computers.
 
 ### Writing a program
 
@@ -79,6 +86,10 @@ int main(int argc, char **argv)
   return 0;
 }
 ```
+
+Programs can also have a window, with the drawing functions and controls of the desktop:
+see [`window.h`](src/programs/lib/window.h), and [`calcpad.c`](src/programs/calcpad.c) for
+an example.
 
 ## Building
 
@@ -124,8 +135,10 @@ make debug      # boot the floppy in Bochs, with its graphical debugger
 
 Click on the QEMU window to use the mouse in it, and press Ctrl+Alt+G to release it.
 
-The files you save are in `build/main_disk.raw`. **If you change the source code, `make`
-creates that image again, without them.** Copy it somewhere else to keep them.
+The files you save are in `build/main_disk.raw`. When you change the source code, `make`
+creates that image again, but keeps everything that you created or changed in it. If you
+changed a file of the OS, your version stays; delete it to get the new one. Turn off the
+virtual machine before running `make`.
 
 To use your own wallpaper, copy a JPEG image (not a progressive one) to
 `rootfs/pictures/`, run `make`, and choose it in Settings. Its name can have up to 8
@@ -152,6 +165,22 @@ checks the output. It also turns off the virtual computer right after saving a f
 runs programs which try to break the kernel.
 `python3 scripts/capture.py` updates the pictures in this file (it needs `ffmpeg`).
 
+## Releases
+
+To make a release, change the version in [`version.h`](src/kernel/version.h) and commit it.
+Then push a tag with the same version:
+
+```sh
+git tag v1.2
+git push origin v1.2
+```
+
+GitHub Actions [builds and tests that commit](.github/workflows/build.yml), and
+[creates a draft](.github/workflows/release.yml) with the images, their checksums, and a
+signed proof that they were built from this source code. Check the draft on the Releases
+page of the repository and publish it there. `build_scripts/make_release.sh <directory>`
+creates the same files locally.
+
 ## How it boots
 
 1. On a hard disk, the BIOS loads the **master boot record**
@@ -169,7 +198,7 @@ runs programs which try to break the kernel.
    a [`BootParams`](src/libs/boot/bootparams.h) structure. It sets up the heap, the
    console, interrupts, paging and drivers. Then it mounts the data partition of the hard
    disk, or the ramdisk if there isn't any, and starts the desktop and the shell in two
-   threads.
+   threads. Every program gets another one.
 
 | Address | |
 |---|---|
@@ -178,7 +207,7 @@ runs programs which try to break the kernel.
 | `0x00020000` | Stage 2 disk buffer |
 | `0x00100000` | Kernel |
 | `0x00400000` | Ramdisk, followed by the heap |
-| `0x40000000` | The program which is running (virtual address) |
+| `0x40000000` | The program which is running (virtual address): each one has its own page table |
 
 ## Repository layout
 
@@ -198,7 +227,7 @@ runs programs which try to break the kernel.
 │   │   ├── shell/          # status bar, command line and commands
 │   │   ├── process/        # programs, system calls and threads
 │   │   ├── desktop/        # graphics, windows, dock, icons, JPEG decoder
-│   │   │   └── apps/       # terminal, files, notes, pictures, calculator, settings
+│   │   │   └── apps/       # terminal, files, pictures, settings, launcher
 │   │   ├── assets/         # fonts
 │   │   └── apps/           # text editor, snake and the graphics demo
 │   ├── programs/           # programs which run in user mode, and their library
@@ -212,7 +241,7 @@ runs programs which try to break the kernel.
 ├── tools/font/             # converts the fonts; not needed to build the OS
 ├── tools/wallpaper/        # draws the landscapes; not needed to build the OS
 ├── tests/                  # unit tests and tests in QEMU
-├── build_scripts/          # configuration, build rules and image creation
+├── build_scripts/          # configuration, build rules, images and releases
 ├── scripts/                # run, debug and take screenshots
 └── docs/images/
 ```
@@ -228,7 +257,8 @@ build/tools/fat.out build/main_disk.raw / 2048            # partition at sector 
 ## Cleaning
 
 ```sh
-make clean                # remove build/
+make clean                # remove build/, except the hard disk with your files
+make clean-disk           # remove the hard disk, with your files
 make clean-toolchain      # remove the sources and build files of the cross-compiler
 make clean-toolchain-all  # remove the cross-compiler
 ```
