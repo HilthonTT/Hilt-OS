@@ -1,7 +1,7 @@
 include build_scripts/config.mk
 
 .PHONY: all floppy_image disk_image kernel bootloader mbr stage1 stage2 tools_fat \
-	run run_disk debug clean always
+	run run_disk debug test clean always
 
 all: floppy_image disk_image tools_fat
 
@@ -80,6 +80,9 @@ run_disk: disk_image
 
 debug: floppy_image
 	@./scripts/debug.sh
+
+test: all
+	@python3 tests/run_tests.py
 
 #
 # Always

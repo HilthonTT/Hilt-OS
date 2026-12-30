@@ -21,6 +21,8 @@ jobs:
             nasm \
             mtools \
             dosfstools \
+            parted \
+            qemu-system-x86 \
             wget \
             xz-utils \
             build-essential \
@@ -33,13 +35,14 @@ jobs:
 
       # The i686-elf binutils + GCC cross-compiler is expensive to build
       # (tens of minutes), so cache toolchain/ keyed on the versions pinned
-      # in build_scripts/config.mk. It only rebuilds when those change.
+      # in build_scripts/config.mk and the rules in toolchain.mk. It only rebuilds
+      # when those change.
       - name: Cache i686-elf toolchain
         id: toolchain-cache
         uses: actions/cache@v4
         with:
           path: toolchain
-          key: toolchain-${{ runner.os }}-${{ hashFiles('build_scripts/config.mk') }}
+          key: toolchain-${{ runner.os }}-${{ hashFiles('build_scripts/config.mk', 'build_scripts/toolchain.mk') }}
 
       - name: Build cross-compiler
         if: steps.toolchain-cache.outputs.cache-hit != 'true'
@@ -48,9 +51,14 @@ jobs:
       - name: Build OS
         run: make
 
-      - name: Upload floppy image
+      - name: Test
+        run: make test
+
+      - name: Upload images
         uses: actions/upload-artifact@v4
         with:
-          name: main_floppy.img
-          path: build/main_floppy.img
+          name: images
+          path: |
+            build/main_floppy.img
+            build/main_disk.raw
           if-no-files-found: error

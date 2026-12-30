@@ -58,3 +58,4 @@ build/
 
 *.err
 toolchain/
+__pycache__/
