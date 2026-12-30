@@ -67,6 +67,8 @@ void MEMORY_PrintMap(void)
   for (uint32_t i = 0; i < g_Params->MemoryRegionCount; i++)
   {
     const MemoryRegion *region = &g_Params->MemoryRegions[i];
-    printf("  %010llx - %010llx  %s\n", region->Begin, region->Begin + region->Length - 1, GetTypeName(region->Type));
+    Color color = (region->Type == MEMORY_REGION_USABLE) ? COLOR_TEXT : COLOR_MUTED;
+    cprintf(color, "  %010llx - %010llx  %s\n",
+            region->Begin, region->Begin + region->Length - 1, GetTypeName(region->Type));
   }
 }

@@ -14,11 +14,14 @@ BOOT_MEDIA = {
     "disk": ["-drive", f"file={BUILD_DIR}/main_disk.raw,format=raw,snapshot=on", "-boot", "c"],
 }
 
+KEY_DELAY = 0.005  # seconds
+
+PROMPT_START = "hilt:"
 PROMPT = "$ "
 
 # QEMU names of the keys which aren't letters or digits
 KEY_NAMES = {
-    " ": "spc", "\n": "ret", "\b": "backspace", ".": "dot", "/": "slash", "-": "minus",
+    " ": "spc", "\n": "ret", "\b": "backspace", "\t": "tab", ".": "dot", "/": "slash", "-": "minus",
     ",": "comma", ";": "semicolon", "'": "apostrophe", "=": "equal", "\\": "backslash",
 }
 SHIFTED_KEYS = dict(zip('!@#$%^&*()_+:"<>?|', "1234567890-=;',./\\"))
@@ -26,7 +29,7 @@ SHIFTED_KEYS = dict(zip('!@#$%^&*()_+:"<>?|', "1234567890-=;',./\\"))
 
 class Qemu:
     def __init__(self, medium="floppy", options=()):
-        self._directory = tempfile.TemporaryDirectory(prefix="nbos-")
+        self._directory = tempfile.TemporaryDirectory(prefix="hilt-")
         directory = Path(self._directory.name)
         self._serial = directory / "serial.txt"
         self._serial.touch()
@@ -85,7 +88,7 @@ class Qemu:
                 return reply["return"]
             # anything else is an event
 
-    def press(self, *keys, delay=0.012):
+    def press(self, *keys, delay=KEY_DELAY):
         """Presses keys together, by their QEMU names, and releases them."""
         for is_down in (True, False):
             for key in keys if is_down else reversed(keys):
@@ -93,7 +96,7 @@ class Qemu:
                     {"type": "key", "data": {"down": is_down, "key": {"type": "qcode", "data": key}}}])
             time.sleep(delay)
 
-    def type(self, text, delay=0.012):
+    def type(self, text, delay=KEY_DELAY):
         for char in text:
             if char in SHIFTED_KEYS or char.isupper():
                 char = SHIFTED_KEYS.get(char, char.lower())
@@ -123,7 +126,7 @@ class Qemu:
         """Runs a shell command and returns its output."""
         self.type(command + "\n")
         self.wait_for(command + "\n")
-        return self.wait_for("nanobyte:")
+        return self.wait_for(PROMPT_START)
 
     def wait_for_prompt(self):
         self.wait_for(PROMPT)

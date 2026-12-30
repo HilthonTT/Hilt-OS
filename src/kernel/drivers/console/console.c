@@ -15,7 +15,7 @@ static const ConsoleDriver *g_Driver = NULL;
 // Contents of the screen. Video memory is very slow to read, so we never do it.
 static Cell *g_Cells;
 
-static int g_X = 0, g_Y = 0;
+static int g_X = 0, g_Y = CONSOLE_HEADER_HEIGHT;
 static uint8_t g_Color = CONSOLE_DEFAULT_COLOR;
 static bool g_CursorVisible = true;
 
@@ -34,7 +34,7 @@ static void DrawCursor(void)
 {
   if (g_CursorVisible)
   {
-    g_Driver->DrawCursor(g_X, g_Y, g_Color);
+    g_Driver->DrawCursor(g_X, g_Y);
   }
 }
 
@@ -52,7 +52,7 @@ static void UpdateCell(int x, int y, Cell newCell)
 
 static void Scroll(void)
 {
-  for (int y = 0; y < g_Driver->Height - 1; y++)
+  for (int y = CONSOLE_HEADER_HEIGHT; y < g_Driver->Height - 1; y++)
   {
     for (int x = 0; x < g_Driver->Width; x++)
     {
@@ -77,6 +77,10 @@ bool CONSOLE_Initialize(const ConsoleDriver *driver)
   }
 
   g_Driver = driver;
+  for (int x = 0; x < driver->Width * CONSOLE_HEADER_HEIGHT; x++)
+  {
+    g_Cells[x] = (Cell){' ', CONSOLE_DEFAULT_COLOR};
+  }
   CONSOLE_Clear();
   return true;
 }
@@ -100,13 +104,13 @@ void CONSOLE_Redraw(void)
 
 void CONSOLE_Clear(void)
 {
-  for (int i = 0; i < g_Driver->Width * g_Driver->Height; i++)
+  for (int i = g_Driver->Width * CONSOLE_HEADER_HEIGHT; i < g_Driver->Width * g_Driver->Height; i++)
   {
     g_Cells[i] = (Cell){' ', g_Color};
   }
 
   g_X = 0;
-  g_Y = 0;
+  g_Y = CONSOLE_HEADER_HEIGHT;
   CONSOLE_Redraw();
 }
 
@@ -139,7 +143,7 @@ void CONSOLE_PutChar(char c)
     {
       g_X--;
     }
-    else if (g_Y > 0)
+    else if (g_Y > CONSOLE_HEADER_HEIGHT)
     {
       g_X = g_Driver->Width - 1;
       g_Y--;
@@ -193,4 +197,24 @@ void CONSOLE_ShowCursor(bool visible)
 void CONSOLE_SetCell(int x, int y, char c, uint8_t color)
 {
   UpdateCell(x, y, (Cell){c, color});
+}
+
+void CONSOLE_SetText(int x, int y, int width, const char *text, uint8_t color)
+{
+  for (int i = 0; i < width; i++)
+  {
+    CONSOLE_SetCell(x + i, y, *text ? *text : ' ', color);
+    if (*text)
+    {
+      text++;
+    }
+  }
+}
+
+void CONSOLE_SetCursor(int x, int y)
+{
+  DrawCell(g_X, g_Y); // erase it
+  g_X = x;
+  g_Y = y;
+  DrawCursor();
 }

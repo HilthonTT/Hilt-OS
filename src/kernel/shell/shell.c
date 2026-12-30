@@ -1,157 +1,157 @@
 #include "shell.h"
 #include "commands.h"
+#include "files.h"
+#include "line_editor.h"
 #include <core/ctype.h>
 #include <core/string.h>
-#include <drivers/console/console.h>
-#include <drivers/keyboard.h>
+#include <mm/heap.h>
 #include <stdio.h>
+#include <version.h>
 
-#define MAX_LINE 128 // including the null terminator
-#define MAX_ARGS 16
-#define HISTORY_SIZE 16
+#define MAX_ARGS 32
+#define MAX_REDIRECTED_OUTPUT (128 * 1024)
 
-// Ring buffer with the last commands; g_HistoryCount is the total number of them
-static char g_History[HISTORY_SIZE][MAX_LINE];
-static unsigned g_HistoryCount = 0;
+typedef struct
+{
+  int Argc;
+  char *Argv[MAX_ARGS];
+  const char *OutputPath; // NULL if the output isn't redirected to a file
+  bool Append;
+} ParsedCommand;
+
+void SHELL_PrintHistory(void)
+{
+  LINE_PrintHistory();
+}
 
 static void PrintPrompt(void)
 {
-  cprintf(CONSOLE_COLOR(COLOR_LIGHT_GREEN, COLOR_BLACK), "nanobyte");
-  printf(":");
-  cprintf(CONSOLE_COLOR(COLOR_LIGHT_BLUE, COLOR_BLACK), "%s", COMMANDS_GetCurrentDirectory());
+  cprintf(COLOR_ACCENT, OS_HOSTNAME);
+  cprintf(COLOR_MUTED, ":%s", FILES_GetCurrentDirectory());
   printf("$ ");
 }
 
-static void AddToHistory(const char *line)
+// Returns the next word and moves the position after it; NULL at the end. The
+// line is modified: the words get a null terminator.
+static char *GetWord(char **position)
 {
-  if (g_HistoryCount > 0 && strcmp(line, g_History[(g_HistoryCount - 1) % HISTORY_SIZE]) == 0)
+  char *c = *position;
+  while (isspace(*c))
   {
-    return; // don't repeat the last command
+    c++;
+  }
+  if (*c == '\0')
+  {
+    return NULL;
   }
 
-  strcpy(g_History[g_HistoryCount % HISTORY_SIZE], line);
-  g_HistoryCount++;
-}
-
-static void EraseCharacters(size_t count)
-{
-  for (size_t i = 0; i < count; i++)
+  char *word = c;
+  while (*c && !isspace(*c))
   {
-    puts("\b \b");
+    c++;
   }
-}
-
-static size_t ReplaceLine(char *line, size_t length, const char *newLine)
-{
-  EraseCharacters(length);
-  strcpy(line, newLine);
-  puts(line);
-  return strlen(line);
-}
-
-static void ReadLine(char lineOut[MAX_LINE])
-{
-  size_t length = 0;
-  unsigned historyPos = g_HistoryCount;
-  unsigned oldestPos = (g_HistoryCount > HISTORY_SIZE) ? g_HistoryCount - HISTORY_SIZE : 0;
-
-  for (;;)
+  if (*c)
   {
-    int key = KEYBOARD_ReadKey();
-
-    switch (key)
-    {
-    case '\n':
-      lineOut[length] = '\0';
-      putc('\n');
-      return;
-
-    case '\b':
-      if (length > 0)
-      {
-        length--;
-        EraseCharacters(1);
-      }
-      break;
-
-    case KEY_CTRL('c'):
-      puts("^C\n");
-      lineOut[0] = '\0';
-      return;
-
-    case KEY_UP:
-      if (historyPos > oldestPos)
-      {
-        historyPos--;
-        length = ReplaceLine(lineOut, length, g_History[historyPos % HISTORY_SIZE]);
-      }
-      break;
-
-    case KEY_DOWN:
-      if (historyPos < g_HistoryCount)
-      {
-        historyPos++;
-        length = ReplaceLine(lineOut, length,
-                             (historyPos < g_HistoryCount) ? g_History[historyPos % HISTORY_SIZE] : "");
-      }
-      break;
-
-    default:
-      if (key <= '~' && isprint(key) && length < MAX_LINE - 1)
-      {
-        lineOut[length++] = key;
-        putc(key);
-      }
-      break;
-    }
+    *c++ = '\0';
   }
+  *position = c;
+  return word;
 }
 
-// Splits a line in place
-static int ParseArguments(char *line, char *argv[MAX_ARGS])
+// Understands "command arguments... [> file]" and ">> file". Returns an error
+// message, or NULL.
+static const char *Parse(char *line, ParsedCommand *commandOut)
 {
-  int argc = 0;
+  char *word;
+  *commandOut = (ParsedCommand){0};
 
-  while (argc < MAX_ARGS)
+  while ((word = GetWord(&line)) != NULL)
   {
-    while (isspace(*line))
+    if (commandOut->OutputPath != NULL)
     {
-      *line++ = '\0';
-    }
-    if (*line == '\0')
-    {
-      break;
+      return "nothing can follow the output file";
     }
 
-    argv[argc++] = line;
-    while (*line && !isspace(*line))
+    if (word[0] == '>')
     {
-      line++;
+      commandOut->Append = (word[1] == '>');
+      word += commandOut->Append ? 2 : 1;
+      commandOut->OutputPath = *word ? word : GetWord(&line); // the space is optional
+      if (commandOut->OutputPath == NULL)
+      {
+        return "missing output file";
+      }
+    }
+    else if (commandOut->Argc < MAX_ARGS)
+    {
+      commandOut->Argv[commandOut->Argc++] = word;
+    }
+    else
+    {
+      return "too many arguments";
     }
   }
 
-  return argc;
+  return (commandOut->Argc == 0 && commandOut->OutputPath != NULL) ? "missing command" : NULL;
+}
+
+static void Execute(ParsedCommand *command)
+{
+  if (!COMMANDS_Execute(command->Argc, command->Argv))
+  {
+    eprintf("%s: command not found. Type 'help' for a list of commands.\n", command->Argv[0]);
+  }
+}
+
+static void ExecuteToFile(ParsedCommand *command)
+{
+  char *output = kmalloc(MAX_REDIRECTED_OUTPUT);
+  if (output == NULL)
+  {
+    eprintf("Not enough memory\n");
+    return;
+  }
+
+  StartCapture(output, MAX_REDIRECTED_OUTPUT);
+  Execute(command);
+  size_t length = StopCapture();
+
+  if (length > MAX_REDIRECTED_OUTPUT)
+  {
+    eprintf("%s: too much output\n", command->OutputPath);
+  }
+  else
+  {
+    FILES_Write(command->OutputPath, output, length, command->Append);
+  }
+  kfree(output);
 }
 
 void SHELL_Run(void)
 {
-  char line[MAX_LINE];
-  char *argv[MAX_ARGS];
+  char line[SHELL_MAX_LINE];
+  ParsedCommand command;
 
   for (;;)
   {
-    PrintPrompt();
-    ReadLine(line);
-
+    LINE_Read(line, PrintPrompt);
     if (line[0] != '\0')
     {
-      AddToHistory(line);
+      LINE_AddToHistory(line);
     }
 
-    int argc = ParseArguments(line, argv);
-    if (argc > 0 && !COMMANDS_Execute(argc, argv))
+    const char *error = Parse(line, &command);
+    if (error != NULL)
     {
-      printf("%s: command not found. Type 'help' for a list of commands.\n", argv[0]);
+      eprintf("%s\n", error);
+    }
+    else if (command.OutputPath != NULL)
+    {
+      ExecuteToFile(&command);
+    }
+    else if (command.Argc > 0)
+    {
+      Execute(&command);
     }
   }
 }

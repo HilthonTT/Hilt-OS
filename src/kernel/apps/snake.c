@@ -5,10 +5,12 @@
 #include <drivers/keyboard.h>
 #include <drivers/pit.h>
 #include <stddef.h>
+#include <shell/statusbar.h>
 #include <stdint.h>
+#include <stdio.h>
 
 // Everything fits in the 80x25 text mode. A tile is 2 characters wide, which
-// makes it a square.
+// makes it almost a square.
 #define BOARD_WIDTH 36
 #define BOARD_HEIGHT 20
 #define TILE_WIDTH 2
@@ -27,11 +29,12 @@
 #define CHAR_BOTTOM_LEFT '\xC8'
 #define CHAR_BOTTOM_RIGHT '\xBC'
 
-#define COLOR_BORDER CONSOLE_COLOR(COLOR_DARK_GRAY, COLOR_BLACK)
-#define COLOR_TEXT CONSOLE_COLOR(COLOR_WHITE, COLOR_BLACK)
-#define COLOR_SNAKE CONSOLE_COLOR(COLOR_GREEN, COLOR_BLACK)
-#define COLOR_HEAD CONSOLE_COLOR(COLOR_LIGHT_GREEN, COLOR_BLACK)
-#define COLOR_FOOD CONSOLE_COLOR(COLOR_LIGHT_RED, COLOR_BLACK)
+#define STYLE_BORDER CONSOLE_COLOR(COLOR_MUTED, COLOR_BACKGROUND)
+#define STYLE_SCORE CONSOLE_COLOR(COLOR_STRONG, COLOR_BACKGROUND)
+#define STYLE_HELP CONSOLE_COLOR(COLOR_MUTED, COLOR_BACKGROUND)
+#define STYLE_SNAKE CONSOLE_COLOR(COLOR_ACCENT_DARK, COLOR_BACKGROUND)
+#define STYLE_HEAD CONSOLE_COLOR(COLOR_ACCENT, COLOR_BACKGROUND)
+#define STYLE_FOOD CONSOLE_COLOR(COLOR_ERROR, COLOR_BACKGROUND)
 
 typedef struct
 {
@@ -70,15 +73,6 @@ static void DrawTile(const Game *game, Point position, char c, uint8_t color)
   }
 }
 
-static int DrawText(int x, int y, const char *text)
-{
-  while (*text)
-  {
-    CONSOLE_SetCell(x++, y, *text++, COLOR_TEXT);
-  }
-  return x;
-}
-
 static unsigned GetScore(const Game *game)
 {
   return game->Length - INITIAL_LENGTH;
@@ -86,13 +80,9 @@ static unsigned GetScore(const Game *game)
 
 static void DrawScore(const Game *game)
 {
-  unsigned score = GetScore(game);
-  int x = DrawText(game->OriginX, game->OriginY - 2, "Score: ");
-
-  for (unsigned divisor = 100; divisor > 0; divisor /= 10)
-  {
-    CONSOLE_SetCell(x++, game->OriginY - 2, '0' + score / divisor % 10, COLOR_TEXT);
-  }
+  char text[16];
+  snprintf(text, sizeof(text), "Score %u", GetScore(game));
+  CONSOLE_SetText(game->OriginX, game->OriginY - 2, sizeof(text), text, STYLE_SCORE);
 }
 
 static void DrawBoard(const Game *game)
@@ -104,25 +94,27 @@ static void DrawBoard(const Game *game)
 
   for (int x = left + 1; x < right; x++)
   {
-    CONSOLE_SetCell(x, top, CHAR_HORIZONTAL, COLOR_BORDER);
-    CONSOLE_SetCell(x, bottom, CHAR_HORIZONTAL, COLOR_BORDER);
+    CONSOLE_SetCell(x, top, CHAR_HORIZONTAL, STYLE_BORDER);
+    CONSOLE_SetCell(x, bottom, CHAR_HORIZONTAL, STYLE_BORDER);
   }
   for (int y = top + 1; y < bottom; y++)
   {
-    CONSOLE_SetCell(left, y, CHAR_VERTICAL, COLOR_BORDER);
-    CONSOLE_SetCell(right, y, CHAR_VERTICAL, COLOR_BORDER);
+    CONSOLE_SetCell(left, y, CHAR_VERTICAL, STYLE_BORDER);
+    CONSOLE_SetCell(right, y, CHAR_VERTICAL, STYLE_BORDER);
   }
-  CONSOLE_SetCell(left, top, CHAR_TOP_LEFT, COLOR_BORDER);
-  CONSOLE_SetCell(right, top, CHAR_TOP_RIGHT, COLOR_BORDER);
-  CONSOLE_SetCell(left, bottom, CHAR_BOTTOM_LEFT, COLOR_BORDER);
-  CONSOLE_SetCell(right, bottom, CHAR_BOTTOM_RIGHT, COLOR_BORDER);
+  CONSOLE_SetCell(left, top, CHAR_TOP_LEFT, STYLE_BORDER);
+  CONSOLE_SetCell(right, top, CHAR_TOP_RIGHT, STYLE_BORDER);
+  CONSOLE_SetCell(left, bottom, CHAR_BOTTOM_LEFT, STYLE_BORDER);
+  CONSOLE_SetCell(right, bottom, CHAR_BOTTOM_RIGHT, STYLE_BORDER);
 
-  DrawText(game->OriginX + 20, game->OriginY - 2, "Arrow keys or WASD to move, Q to quit");
+  static const char help[] = "Arrow keys or WASD to move, Q to quit";
+  int helpWidth = sizeof(help) - 1;
+  CONSOLE_SetText(right - helpWidth, game->OriginY - 2, helpWidth, help, STYLE_HELP);
   DrawScore(game);
 
   for (int i = 0; i < game->Length; i++)
   {
-    DrawTile(game, game->Body[i], CHAR_BLOCK, (i == 0) ? COLOR_HEAD : COLOR_SNAKE);
+    DrawTile(game, game->Body[i], CHAR_BLOCK, (i == 0) ? STYLE_HEAD : STYLE_SNAKE);
   }
 }
 
@@ -147,7 +139,7 @@ static void PlaceFood(Game *game)
     game->Food.Y = GetRandom(game, BOARD_HEIGHT);
   } while (IsOnSnake(game, game->Food, 0));
 
-  DrawTile(game, game->Food, CHAR_BLOCK, COLOR_FOOD);
+  DrawTile(game, game->Food, CHAR_BLOCK, STYLE_FOOD);
 }
 
 static void Initialize(Game *game)
@@ -218,13 +210,13 @@ static bool Step(Game *game)
   }
   else
   {
-    DrawTile(game, tail, ' ', COLOR_SNAKE);
+    DrawTile(game, tail, ' ', STYLE_SNAKE);
   }
 
   memmove(&game->Body[1], &game->Body[0], (game->Length - 1) * sizeof(game->Body[0]));
   game->Body[0] = head;
-  DrawTile(game, oldHead, CHAR_BLOCK, COLOR_SNAKE);
-  DrawTile(game, head, CHAR_BLOCK, COLOR_HEAD);
+  DrawTile(game, oldHead, CHAR_BLOCK, STYLE_SNAKE);
+  DrawTile(game, head, CHAR_BLOCK, STYLE_HEAD);
 
   if (isEating)
   {
@@ -251,6 +243,7 @@ unsigned SNAKE_Run(void)
 
   do
   {
+    STATUSBAR_Update();
     int stepTime = SLOWEST_STEP - 2 * (int)GetScore(&game);
     PIT_Sleep(max(stepTime, FASTEST_STEP));
 

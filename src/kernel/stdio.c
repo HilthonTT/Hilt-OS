@@ -1,14 +1,55 @@
 #include "stdio.h"
 #include <core/format.h>
-#include <drivers/console/console.h>
 #include <drivers/serial.h>
 #include <stdarg.h>
-#include <stddef.h>
+
+typedef struct
+{
+  char *Data;
+  size_t Size;
+  size_t Length; // also counts what didn't fit
+} Buffer;
+
+static Buffer g_Capture; // Data is NULL if the output isn't being captured
+
+static void AppendToBuffer(char c, void *context)
+{
+  Buffer *buffer = (Buffer *)context;
+  if (buffer->Length < buffer->Size)
+  {
+    buffer->Data[buffer->Length] = c;
+  }
+  buffer->Length++;
+}
+
+static void PrintChar(char c, void *context)
+{
+  (void)context;
+  SERIAL_PutChar(c);
+  CONSOLE_PutChar(c);
+}
+
+static void PrintDebugChar(char c, void *context)
+{
+  (void)context;
+  SERIAL_PutChar(c);
+}
+
+static void PrintOrCaptureChar(char c, void *context)
+{
+  if (g_Capture.Data != NULL)
+  {
+    AppendToBuffer(c, &g_Capture);
+  }
+  else
+  {
+    PrintChar(c, context);
+  }
+}
 
 void putc(char c)
 {
-  SERIAL_PutChar(c);
-  CONSOLE_PutChar(c);
+  PrintOrCaptureChar(c, NULL);
 }
 
 void puts(const char *str)
@@ -20,29 +61,67 @@ void puts(const char *str)
   }
 }
 
-static void printf_output(char c, void *context)
-{
-  (void)context;
-  putc(c);
-}
-
 void printf(const char *fmt, ...)
 {
   va_list args;
   va_start(args, fmt);
-  FormatV(printf_output, NULL, fmt, args);
+  FormatV(PrintOrCaptureChar, NULL, fmt, args);
   va_end(args);
 }
 
-void cprintf(uint8_t color, const char *fmt, ...)
+void cprintf(Color color, const char *fmt, ...)
 {
   uint8_t oldColor = CONSOLE_GetColor();
-  CONSOLE_SetColor(color);
+  CONSOLE_SetColor(CONSOLE_COLOR(color, COLOR_BACKGROUND));
 
   va_list args;
   va_start(args, fmt);
-  FormatV(printf_output, NULL, fmt, args);
+  FormatV(PrintOrCaptureChar, NULL, fmt, args);
   va_end(args);
 
   CONSOLE_SetColor(oldColor);
+}
+
+void eprintf(const char *fmt, ...)
+{
+  uint8_t oldColor = CONSOLE_GetColor();
+  CONSOLE_SetColor(CONSOLE_COLOR(COLOR_ERROR, COLOR_BACKGROUND));
+
+  va_list args;
+  va_start(args, fmt);
+  FormatV(PrintChar, NULL, fmt, args);
+  va_end(args);
+
+  CONSOLE_SetColor(oldColor);
+}
+
+void dprintf(const char *fmt, ...)
+{
+  va_list args;
+  va_start(args, fmt);
+  FormatV(PrintDebugChar, NULL, fmt, args);
+  va_end(args);
+}
+
+void snprintf(char *text, size_t size, const char *fmt, ...)
+{
+  Buffer buffer = {text, size - 1, 0}; // keep space for the terminator
+
+  va_list args;
+  va_start(args, fmt);
+  FormatV(AppendToBuffer, &buffer, fmt, args);
+  va_end(args);
+
+  text[(buffer.Length < buffer.Size) ? buffer.Length : buffer.Size] = '\0';
+}
+
+void StartCapture(char *buffer, size_t size)
+{
+  g_Capture = (Buffer){buffer, size, 0};
+}
+
+size_t StopCapture(void)
+{
+  g_Capture.Data = NULL;
+  return g_Capture.Length;
 }

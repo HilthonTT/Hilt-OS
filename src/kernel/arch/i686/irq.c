@@ -53,7 +53,7 @@ void i686_IRQ_Initialize(void)
     return;
   }
 
-  printf("Found %s.\n", g_Driver->Name);
+  dprintf("Found %s.\n", g_Driver->Name);
 
   // this leaves all the IRQ lines disabled
   g_Driver->Initialize(PIC_REMAP_OFFSET, PIC_REMAP_OFFSET + 8, false);

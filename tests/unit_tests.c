@@ -4,6 +4,7 @@
 #include <core/format.h>
 #include <fs/filesystem.h>
 #include <mm/heap.h>
+#include <shell/calculator.h>
 
 #include <limits.h>
 #include <stdarg.h>
@@ -166,11 +167,210 @@ static void TestHeap(void)
   free(memory);
 }
 
-int main(void)
+static void CheckCalculation(const char *expression, long long expected)
 {
-  TestFormat();
-  TestPaths();
-  TestHeap();
+  long long result;
+  const char *error = CALCULATOR_Evaluate(expression, &result);
+  if (error != NULL || result != expected)
+  {
+    fprintf(stderr, "calc \"%s\": expected %lld, got %lld %s\n", expression, expected, result, error ? error : "");
+    g_Failures++;
+  }
+}
+
+static void TestCalculator(void)
+{
+  CheckCalculation("1", 1);
+  CheckCalculation("1 + 2 * 3", 7);
+  CheckCalculation("(1 + 2) * 3", 9);
+  CheckCalculation("10 - 3 - 2", 5);
+  CheckCalculation("100 / 7 % 4", 2);
+  CheckCalculation("-(-3) * -2", -6);
+  CheckCalculation("0xFF + 0x1", 256);
+  CheckCalculation("9223372036854775807", LLONG_MAX);
+
+  const char *const invalid[] = {
+      "", "1 +", "1 2", "(1", "1)", "abc", "0x", "1 / 0", "1 % 0", "12a",
+      "9223372036854775808", "9223372036854775807 + 1", "(-9223372036854775807 - 1) / -1",
+      "9223372036854775807 * 2", "((((((((((((((((((((((((((((((((((((((((1"};
+  for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
+  {
+    long long result;
+    CHECK(CALCULATOR_Evaluate(invalid[i], &result) != NULL);
+  }
+}
+
+// ---- Writing to FAT file systems ----
+
+#define MODEL_FILES 60
+#define MODEL_MAX_SIZE 9000
+
+typedef struct
+{
+  uint8_t *Data;
+  uint32_t SectorCount;
+} Image;
+
+static bool ReadImage(void *context, uint32_t lba, uint32_t count, void *dataOut)
+{
+  const Image *image = (const Image *)context;
+  if (lba + count > image->SectorCount)
+  {
+    return false;
+  }
+  memcpy(dataOut, image->Data + lba * FAT_SECTOR_SIZE, count * FAT_SECTOR_SIZE);
+  return true;
+}
+
+static bool WriteImage(void *context, uint32_t lba, uint32_t count, const void *data)
+{
+  const Image *image = (const Image *)context;
+  if (lba + count > image->SectorCount)
+  {
+    return false;
+  }
+  memcpy(image->Data + lba * FAT_SECTOR_SIZE, data, count * FAT_SECTOR_SIZE);
+  return true;
+}
+
+static uint8_t GetModelByte(int seed, uint32_t position)
+{
+  return (uint8_t)(seed * 31 + position * 7 + position / 256);
+}
+
+static void CheckModelFile(FAT_Volume *volume, const char *path, int size, int seed)
+{
+  static uint8_t buffer[MODEL_MAX_SIZE + 1];
+  FAT_File file;
+
+  if (size < 0)
+  {
+    CHECK(!FAT_Open(volume, path, &file));
+    return;
+  }
+
+  bool isOpen = FAT_Open(volume, path, &file);
+  CHECK(isOpen);
+  if (!isOpen)
+  {
+    return;
+  }
+
+  CHECK(FAT_Read(&file, sizeof(buffer), buffer) == (uint32_t)size);
+  for (int i = 0; i < size; i++)
+  {
+    if (buffer[i] != GetModelByte(seed, i))
+    {
+      CHECK(!"wrong file contents");
+      return;
+    }
+  }
+}
+
+// Modifies an image at random, while keeping track of what should be in it.
+// run_tests.py checks the result with fsck.fat.
+static void TestFatWrites(const char *imagePath)
+{
+  Image image;
+  FAT_Volume volume;
+  FAT_File file;
+  static uint8_t data[MODEL_MAX_SIZE];
+  int sizes[MODEL_FILES], seeds[MODEL_FILES] = {0};
+
+  FILE *imageFile = fopen(imagePath, "r+b");
+  fseek(imageFile, 0, SEEK_END);
+  image.SectorCount = ftell(imageFile) / FAT_SECTOR_SIZE;
+  image.Data = malloc(image.SectorCount * FAT_SECTOR_SIZE);
+  rewind(imageFile);
+  CHECK(fread(image.Data, FAT_SECTOR_SIZE, image.SectorCount, imageFile) == image.SectorCount);
+
+  CHECK(FAT_Mount(&volume, ReadImage, &image));
+  CHECK(FAT_WriteFile(&volume, "/x", "x", 1) == FAT_ERROR_READ_ONLY);
+  CHECK(FAT_EnableWrites(&volume, WriteImage) == FAT_OK);
+
+  // errors
+  CHECK(FAT_CreateDirectory(&volume, "/dir") == FAT_OK);
+  CHECK(FAT_CreateDirectory(&volume, "/dir") == FAT_ERROR_EXISTS);
+  CHECK(FAT_CreateDirectory(&volume, "/dir/sub") == FAT_OK);
+  CHECK(FAT_Remove(&volume, "/dir") == FAT_ERROR_NOT_EMPTY);
+  CHECK(FAT_Remove(&volume, "/nothing") == FAT_ERROR_NOT_FOUND);
+  CHECK(FAT_Remove(&volume, "/") == FAT_ERROR_INVALID_NAME);
+  CHECK(FAT_Remove(&volume, "/dir/..") == FAT_ERROR_INVALID_NAME);
+  CHECK(FAT_WriteFile(&volume, "/dir", "x", 1) == FAT_ERROR_IS_DIRECTORY);
+  CHECK(FAT_WriteFile(&volume, "/nothing/x", "x", 1) == FAT_ERROR_NOT_FOUND);
+  CHECK(FAT_WriteFile(&volume, "/much too long", "x", 1) == FAT_ERROR_INVALID_NAME);
+  CHECK(FAT_WriteFile(&volume, "/a*b", "x", 1) == FAT_ERROR_INVALID_NAME);
+
+  // a file with a long name, which was created by mtools
+  CHECK(FAT_Remove(&volume, "/LONGFI~1.TEX") == FAT_OK);
+
+  // the disk is full: the file must keep its contents
+  uint32_t tooBig = image.SectorCount * FAT_SECTOR_SIZE;
+  uint8_t *bigData = calloc(1, tooBig);
+  CHECK(FAT_WriteFile(&volume, "/kept.txt", "kept", 4) == FAT_OK);
+  CHECK(FAT_WriteFile(&volume, "/kept.txt", bigData, tooBig) == FAT_ERROR_NO_SPACE);
+  char kept[5] = {0};
+  CHECK(FAT_Open(&volume, "/kept.txt", &file) && FAT_Read(&file, 5, kept) == 4 && strcmp(kept, "kept") == 0);
+  free(bigData);
+
+  for (int i = 0; i < MODEL_FILES; i++)
+  {
+    sizes[i] = -1; // doesn't exist
+  }
+
+  srand(2);
+  for (int step = 0; step < 4000; step++)
+  {
+    int i = rand() % MODEL_FILES;
+    char path[32];
+    snprintf(path, sizeof(path), "/dir/sub/file%d.bin", i);
+
+    if (rand() % 3 == 0)
+    {
+      FAT_Status expected = (sizes[i] < 0) ? FAT_ERROR_NOT_FOUND : FAT_OK;
+      CHECK(FAT_Remove(&volume, path) == expected);
+      sizes[i] = -1;
+    }
+    else
+    {
+      sizes[i] = (rand() % 8 == 0) ? 0 : rand() % MODEL_MAX_SIZE;
+      seeds[i] = step;
+      for (int j = 0; j < sizes[i]; j++)
+      {
+        data[j] = GetModelByte(seeds[i], j);
+      }
+      CHECK(FAT_WriteFile(&volume, path, data, sizes[i]) == FAT_OK);
+    }
+
+    if (step % 100 == 99)
+    {
+      for (int j = 0; j < MODEL_FILES; j++)
+      {
+        snprintf(path, sizeof(path), "/dir/sub/file%d.bin", j);
+        CheckModelFile(&volume, path, sizes[j], seeds[j]);
+      }
+    }
+  }
+
+  rewind(imageFile);
+  CHECK(fwrite(image.Data, FAT_SECTOR_SIZE, image.SectorCount, imageFile) == image.SectorCount);
+  fclose(imageFile);
+  free(image.Data);
+}
+
+int main(int argc, char **argv)
+{
+  if (argc > 1)
+  {
+    TestFatWrites(argv[1]);
+  }
+  else
+  {
+    TestFormat();
+    TestPaths();
+    TestHeap();
+    TestCalculator();
+  }
 
   return (g_Failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

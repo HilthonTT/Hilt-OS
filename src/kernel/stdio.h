@@ -1,5 +1,6 @@
 #pragma once
-#include <stdint.h>
+#include <drivers/console/console.h>
+#include <stddef.h>
 
 // Output goes to the console and to the serial port
 
@@ -8,4 +9,18 @@ void puts(const char *str);
 void printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // Same as printf, but in a different color
-void cprintf(uint8_t color, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+void cprintf(Color color, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+
+// Prints an error message, which is never captured
+void eprintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+// Debug messages, only for the serial port
+void dprintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+// Formats to a string; it is cut if it doesn't fit
+void snprintf(char *buffer, size_t size, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+
+// Stores the output in a buffer instead of printing it. StopCapture returns its
+// length, which is bigger than the buffer if it didn't fit.
+void StartCapture(char *buffer, size_t size);
+size_t StopCapture(void);

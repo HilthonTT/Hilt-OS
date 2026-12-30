@@ -5,28 +5,28 @@
 
 // Text console, drawn by one of the display drivers
 
+// The colors have names of what they are for; see theme.c. In text mode the
+// background can only be one of the first 8.
 typedef enum
 {
-  COLOR_BLACK,
-  COLOR_BLUE,
-  COLOR_GREEN,
-  COLOR_CYAN,
-  COLOR_RED,
-  COLOR_MAGENTA,
-  COLOR_BROWN,
-  COLOR_LIGHT_GRAY,
-  COLOR_DARK_GRAY,
-  COLOR_LIGHT_BLUE,
-  COLOR_LIGHT_GREEN,
-  COLOR_LIGHT_CYAN,
-  COLOR_LIGHT_RED,
-  COLOR_LIGHT_MAGENTA,
-  COLOR_YELLOW,
-  COLOR_WHITE,
+  COLOR_BACKGROUND,
+  COLOR_SURFACE, // background of bars
+  COLOR_ERROR,
+  COLOR_ACCENT_DARK,
+  COLOR_MUTED, // less important text
+  COLOR_ACCENT,
+  COLOR_HIGHLIGHT,
+  COLOR_TEXT,
+  COLOR_STRONG, // more important text
+  COLOR_COUNT,
 } Color;
 
 #define CONSOLE_COLOR(foreground, background) ((foreground) | ((background) << 4))
-#define CONSOLE_DEFAULT_COLOR CONSOLE_COLOR(COLOR_LIGHT_GRAY, COLOR_BLACK)
+#define CONSOLE_DEFAULT_COLOR CONSOLE_COLOR(COLOR_TEXT, COLOR_BACKGROUND)
+
+// The first lines are reserved for the status bar: only CONSOLE_SetCell can
+// change them
+#define CONSOLE_HEADER_HEIGHT 1
 
 typedef struct
 {
@@ -36,7 +36,7 @@ typedef struct
   void (*DrawCell)(int x, int y, char c, uint8_t color);
 
   // Drawing the cell again must erase the cursor, unless it is drawn by the hardware
-  void (*DrawCursor)(int x, int y, uint8_t color);
+  void (*DrawCursor)(int x, int y);
   void (*HideCursor)(void);
 } ConsoleDriver;
 
@@ -51,8 +51,13 @@ void CONSOLE_SetColor(uint8_t color);
 uint8_t CONSOLE_GetColor(void);
 void CONSOLE_ShowCursor(bool visible);
 
+void CONSOLE_SetCursor(int x, int y);
+
 // Changes a single character, without moving the cursor
 void CONSOLE_SetCell(int x, int y, char c, uint8_t color);
+
+// Fills part of a line with a text, followed by spaces
+void CONSOLE_SetText(int x, int y, int width, const char *text, uint8_t color);
 
 // Draws everything again, after something else used the screen
 void CONSOLE_Redraw(void);

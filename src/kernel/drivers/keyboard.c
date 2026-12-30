@@ -4,6 +4,7 @@
 #include <core/arrays.h>
 #include <core/ctype.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define KBD_DATA_PORT 0x60
@@ -75,6 +76,8 @@ static int KEYBOARD_TranslateExtended(uint8_t scancode)
     return KEY_HOME;
   case 0x48:
     return KEY_UP;
+  case 0x49:
+    return KEY_PAGE_UP;
   case 0x4B:
     return KEY_LEFT;
   case 0x4D:
@@ -83,6 +86,8 @@ static int KEYBOARD_TranslateExtended(uint8_t scancode)
     return KEY_END;
   case 0x50:
     return KEY_DOWN;
+  case 0x51:
+    return KEY_PAGE_DOWN;
   case 0x53:
     return KEY_DELETE;
   default:
@@ -181,10 +186,15 @@ int KEYBOARD_TryReadKey(void)
   return key;
 }
 
-int KEYBOARD_ReadKey(void)
+int KEYBOARD_ReadKey(void (*onIdle)(void))
 {
   for (;;)
   {
+    if (onIdle != NULL)
+    {
+      onIdle();
+    }
+
     i686_DisableInterrupts();
     int key = KEYBOARD_TryReadKey();
     if (key != KEY_NONE)

@@ -4,7 +4,7 @@
 
 typedef struct
 {
-  const uint8_t *Data;
+  uint8_t *Data;
   uint32_t SectorCount;
 } Ramdisk;
 
@@ -24,12 +24,26 @@ static bool ReadSectors(void *context, uint32_t lba, uint32_t count, void *dataO
   return true;
 }
 
+static bool WriteSectors(void *context, uint32_t lba, uint32_t count, const void *data)
+{
+  const Ramdisk *ramdisk = (const Ramdisk *)context;
+
+  if (lba >= ramdisk->SectorCount || count > ramdisk->SectorCount - lba)
+  {
+    return false;
+  }
+
+  memcpy(ramdisk->Data + lba * FAT_SECTOR_SIZE, data, count * FAT_SECTOR_SIZE);
+  return true;
+}
+
 bool FS_Initialize(uint32_t ramdiskAddress, uint32_t ramdiskSize)
 {
-  g_Ramdisk.Data = (const uint8_t *)ramdiskAddress;
+  g_Ramdisk.Data = (uint8_t *)ramdiskAddress;
   g_Ramdisk.SectorCount = ramdiskSize / FAT_SECTOR_SIZE;
 
-  return FAT_Mount(&g_Volume, ReadSectors, &g_Ramdisk);
+  return FAT_Mount(&g_Volume, ReadSectors, &g_Ramdisk) &&
+         FAT_EnableWrites(&g_Volume, WriteSectors) == FAT_OK;
 }
 
 const FAT_Volume *FS_GetVolume(void)
@@ -40,6 +54,47 @@ const FAT_Volume *FS_GetVolume(void)
 bool FS_Open(const char *path, FAT_File *fileOut)
 {
   return FAT_Open(&g_Volume, path, fileOut);
+}
+
+FAT_Status FS_WriteFile(const char *path, const void *data, uint32_t size)
+{
+  return FAT_WriteFile(&g_Volume, path, data, size);
+}
+
+FAT_Status FS_CreateDirectory(const char *path)
+{
+  return FAT_CreateDirectory(&g_Volume, path);
+}
+
+FAT_Status FS_Remove(const char *path)
+{
+  return FAT_Remove(&g_Volume, path);
+}
+
+const char *FS_GetErrorMessage(FAT_Status status)
+{
+  switch (status)
+  {
+  case FAT_OK:
+    return "success";
+  case FAT_ERROR_NOT_FOUND:
+    return "no such file or directory";
+  case FAT_ERROR_INVALID_NAME:
+    return "invalid name; names have up to 8 characters, plus 3 for the extension";
+  case FAT_ERROR_EXISTS:
+    return "already exists";
+  case FAT_ERROR_IS_DIRECTORY:
+    return "is a directory";
+  case FAT_ERROR_NOT_EMPTY:
+    return "the directory is not empty";
+  case FAT_ERROR_NO_SPACE:
+    return "not enough space";
+  case FAT_ERROR_READ_ONLY:
+    return "the file system is read-only";
+  case FAT_ERROR_IO:
+    return "input/output error";
+  }
+  return "unknown error";
 }
 
 // Appends the components of a path to an absolute path without a trailing slash

@@ -44,7 +44,7 @@ dd if="$BUILD_DIR/stage2.bin" of="$TARGET" bs=$SECTOR_SIZE seek=$STAGE2_LBA conv
 # create the partition in its own file, so there is no need for a loopback device
 # (and root access); -h tells the bootloader where it starts
 truncate -s $(( PARTITION_SECTORS * SECTOR_SIZE )) "$PARTITION"
-mkfs.fat -h $PARTITION_LBA -n "NBOS" "$PARTITION" >/dev/null
+mkfs.fat -h $PARTITION_LBA -n "HILT OS" "$PARTITION" >/dev/null
 install_stage1 "$PARTITION" $STAGE2_LBA "$STAGE2_SECTORS"
 copy_boot_files "$PARTITION"
 

@@ -1,5 +1,5 @@
-How nanobyte OS boots
-=====================
+How Hilt OS boots
+=================
 
 1. The BIOS loads the boot sector (stage 1) and runs it in 16-bit real mode.
 2. Stage 1 loads stage 2, which switches the CPU to 32-bit protected mode.

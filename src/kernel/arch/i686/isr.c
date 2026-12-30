@@ -56,15 +56,20 @@ static void __attribute__((noreturn)) UnhandledException(const Registers *regs)
   // Before the interrupt, the stack ended where they would have been.
   uint32_t esp = (uint32_t)&regs->esp;
 
-  CONSOLE_SetColor(CONSOLE_COLOR(COLOR_WHITE, COLOR_RED));
-  printf("\nUnhandled exception %u: %s\n", (unsigned)regs->interrupt, name ? name : "Reserved");
+  StopCapture();
+  printf("\n");
+  CONSOLE_SetColor(CONSOLE_COLOR(COLOR_STRONG, COLOR_ERROR));
+  printf(" KERNEL PANIC ");
+  CONSOLE_SetColor(CONSOLE_DEFAULT_COLOR);
+  cprintf(COLOR_STRONG, "  %s", name ? name : "Reserved exception");
+  cprintf(COLOR_MUTED, " (exception %u, error code %lx)\n\n", (unsigned)regs->interrupt, regs->error);
 
-  printf("  eax=%08lx  ebx=%08lx  ecx=%08lx  edx=%08lx\n", regs->eax, regs->ebx, regs->ecx, regs->edx);
-  printf("  esi=%08lx  edi=%08lx  ebp=%08lx  esp=%08lx\n", regs->esi, regs->edi, regs->ebp, (unsigned long)esp);
-  printf("  eip=%08lx  eflags=%08lx  cs=%04lx  ds=%04lx  errorcode=%lx\n",
-         regs->eip, regs->eflags, regs->cs, regs->ds, regs->error);
+  printf("  eax %08lx   ebx %08lx   ecx %08lx   edx %08lx\n", regs->eax, regs->ebx, regs->ecx, regs->edx);
+  printf("  esi %08lx   edi %08lx   ebp %08lx   esp %08lx\n", regs->esi, regs->edi, regs->ebp, (unsigned long)esp);
+  printf("  eip %08lx   efl %08lx   cs  %08lx   ds  %08lx\n\n", regs->eip, regs->eflags, regs->cs, regs->ds);
 
-  printf("KERNEL PANIC!\n");
+  cprintf(COLOR_MUTED, "The system has been halted. Restart the computer to continue.\n");
+  CONSOLE_ShowCursor(false);
   i686_Panic();
 }
 

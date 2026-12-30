@@ -10,13 +10,17 @@
 #include <hal/hal.h>
 #include <mm/memory_map.h>
 #include <shell/shell.h>
+#include <shell/statusbar.h>
 #include <stdio.h>
+#include <version.h>
+
+#define BIOS_HARD_DISK 0x80 // set in the drive number
 
 static BootParams g_BootParams;
 
 static void __attribute__((noreturn)) Fail(const char *message)
 {
-  printf("%s\nKERNEL PANIC!\n", message);
+  eprintf("KERNEL PANIC: %s\n", message);
   i686_Panic();
 }
 
@@ -27,6 +31,7 @@ static void InitializeConsole(void)
   const ConsoleDriver *driver = FRAMEBUFFER_GetDriver();
   if (driver == NULL)
   {
+    VGATEXT_Initialize();
     driver = VGATEXT_GetDriver();
   }
 
@@ -38,14 +43,26 @@ static void InitializeConsole(void)
 
 static void PrintBanner(void)
 {
-  cprintf(CONSOLE_COLOR(COLOR_LIGHT_CYAN, COLOR_BLACK),
-          "\n"
-          "  _  _               _         _          ___  ___\n"
-          " | \\| |__ _ _ _  ___| |__ _  _| |_ ___   / _ \\/ __|\n"
-          " | .` / _` | ' \\/ _ \\ '_ \\ || |  _/ -_) | (_) \\__ \\\n"
-          " |_|\\_\\__,_|_||_\\___/_.__/\\_, |\\__\\___|  \\___/|___/\n"
-          "                          |__/\n"
-          "\n");
+  // drawn with the block characters of code page 437: full, upper half
+  static const char *const logo[] = {
+      "\xDB \xDB \xDB \xDB   \xDF\xDB\xDF",
+      "\xDB\xDF\xDB \xDB \xDB    \xDB ",
+      "\xDF \xDF \xDF \xDF\xDF\xDF  \xDF ",
+  };
+
+  printf("\n");
+  cprintf(COLOR_ACCENT, "%s", logo[0]);
+  cprintf(COLOR_STRONG, "    " OS_NAME " " OS_VERSION "\n");
+
+  cprintf(COLOR_ACCENT, "%s", logo[1]);
+  cprintf(COLOR_MUTED, "    %llu MB of memory, started from the %s\n",
+          (MEMORY_GetUsableSize() + 0xFFFFF) >> 20,
+          (g_BootParams.BootDrive & BIOS_HARD_DISK) ? "hard disk" : "floppy disk");
+
+  cprintf(COLOR_ACCENT, "%s", logo[2]);
+  cprintf(COLOR_MUTED, "    Type ");
+  printf("help");
+  cprintf(COLOR_MUTED, " for a list of commands\n\n");
 }
 
 // called from arch/i686/entry.asm
@@ -66,7 +83,6 @@ void __attribute__((cdecl, noreturn)) KernelMain(const BootParams *bootParams)
     Fail("Not enough memory!");
   }
   InitializeConsole();
-  PrintBanner();
 
   HAL_Initialize();
   PIT_Initialize();
@@ -77,11 +93,7 @@ void __attribute__((cdecl, noreturn)) KernelMain(const BootParams *bootParams)
     Fail("Failed to mount the ramdisk!");
   }
 
-  printf("Booted from drive %02lxh, %llu KB of memory, %u KB ramdisk.\n",
-         (unsigned long)g_BootParams.BootDrive,
-         MEMORY_GetUsableSize() / 1024,
-         (unsigned)(g_BootParams.RamdiskSize / 1024));
-  printf("Type 'help' for a list of commands.\n\n");
-
+  STATUSBAR_Update();
+  PrintBanner();
   SHELL_Run();
 }

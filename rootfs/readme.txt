@@ -1,13 +1,17 @@
-Welcome to nanobyte OS!
+Welcome to Hilt OS!
 
-This file is in a FAT12 ramdisk, which the bootloader loads into memory together
-with the kernel. Everything in the rootfs/ directory of the repository ends up
-here. File names are limited to 8 characters, plus 3 for the extension.
+This file is in a ramdisk, which the bootloader loads into memory together with
+the kernel. You can change the files, but the changes are lost when the computer
+is turned off. Names are limited to 8 characters, plus 3 for the extension.
 
-Try these commands:
+Some things to try:
 
-  ls docs             list the files in a directory
-  cat docs/boot.txt   find out how you got here
-  sysinfo             show information about the system
-  snake               play a game
-  help                list all the commands
+  cat docs/boot.txt        find out how you got here
+  edit notes.txt           write something
+  sysinfo > info.txt       save the output of a command
+  calc (1 + 2) * 0x10      calculate
+  snake                    play a game
+  help                     list all the commands
+
+Press Tab to complete commands and file names, and the up and down arrows to get
+previous commands.

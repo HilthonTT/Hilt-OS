@@ -5,4 +5,5 @@
 // Runs a command: argv[0] is its name. False if there is no such command.
 bool COMMANDS_Execute(int argc, char **argv);
 
-const char *COMMANDS_GetCurrentDirectory(void);
+// Names of the commands, by index; NULL after the last one
+const char *COMMANDS_GetName(int index);

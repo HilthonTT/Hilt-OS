@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 
-#define BOOT_MAGIC 0x534F424E // "NBOS"
+#define BOOT_MAGIC 0x544C4948 // "HILT"
 #define BOOT_MAX_MEMORY_REGIONS 32
 
 // Physical memory layout above 1 MB

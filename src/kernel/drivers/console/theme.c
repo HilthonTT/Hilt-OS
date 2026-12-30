@@ -1,0 +1,13 @@
+#include "theme.h"
+
+const uint32_t g_Theme[COLOR_COUNT] = {
+    [COLOR_BACKGROUND] = 0x1B1816,
+    [COLOR_SURFACE] = 0x2E2824,
+    [COLOR_ERROR] = 0xEF6351,
+    [COLOR_ACCENT_DARK] = 0xB5762B,
+    [COLOR_MUTED] = 0x94897D,
+    [COLOR_ACCENT] = 0xF0A940,
+    [COLOR_HIGHLIGHT] = 0xE98A5B,
+    [COLOR_TEXT] = 0xDDD4C7,
+    [COLOR_STRONG] = 0xFFF8EC,
+};

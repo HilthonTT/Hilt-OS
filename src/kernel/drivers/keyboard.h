@@ -16,10 +16,17 @@ typedef enum
   KEY_HOME,
   KEY_END,
   KEY_DELETE,
+  KEY_PAGE_UP,
+  KEY_PAGE_DOWN,
 } Key;
 
 #define KEY_CTRL(letter) ((letter) - 'a' + 1)
 
 void KEYBOARD_Initialize(void);
-int KEYBOARD_ReadKey(void);    // waits until a key is pressed
-int KEYBOARD_TryReadKey(void); // returns KEY_NONE if no key was pressed
+
+// Waits until a key is pressed. Calls onIdle (which can be NULL) again and again
+// while waiting.
+int KEYBOARD_ReadKey(void (*onIdle)(void));
+
+// Returns KEY_NONE if no key was pressed
+int KEYBOARD_TryReadKey(void);

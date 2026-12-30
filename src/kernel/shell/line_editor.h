@@ -1,0 +1,10 @@
+#pragma once
+
+#include "shell.h"
+
+// Reads a line from the keyboard, with history and completion of names.
+// printPrompt is called again after printing something in the middle of a line.
+void LINE_Read(char lineOut[SHELL_MAX_LINE], void (*printPrompt)(void));
+
+void LINE_AddToHistory(const char *line);
+void LINE_PrintHistory(void);

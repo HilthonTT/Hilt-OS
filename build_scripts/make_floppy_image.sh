@@ -22,7 +22,7 @@ trap 'rm -f "$TARGET"' ERR
 
 rm -f "$TARGET"
 truncate -s $(( FLOPPY_SECTORS * SECTOR_SIZE )) "$TARGET"
-mkfs.fat -F 12 -R $(( STAGE2_LBA + STAGE2_SECTORS )) -n "NBOS" "$TARGET" >/dev/null
+mkfs.fat -F 12 -R $(( STAGE2_LBA + STAGE2_SECTORS )) -n "HILT OS" "$TARGET" >/dev/null
 
 install_stage1 "$TARGET" $STAGE2_LBA "$STAGE2_SECTORS"
 dd if="$BUILD_DIR/stage2.bin" of="$TARGET" bs=$SECTOR_SIZE seek=$STAGE2_LBA conv=notrunc status=none
