@@ -170,6 +170,14 @@ class Qemu:
                 raise AssertionError(f"the pixel at {x}, {y} is {actual.hex()} instead of {color:06x}")
             time.sleep(0.05)
 
+    def wait_for_other_pixel(self, x, y, color, timeout=20):
+        """Waits until a pixel doesn't have a color anymore, which is 0xRRGGBB."""
+        deadline = time.monotonic() + timeout
+        while self.read_pixel(x, y) == color.to_bytes(3, "big"):
+            if time.monotonic() > deadline:
+                raise AssertionError(f"the pixel at {x}, {y} is still {color:06x}")
+            time.sleep(0.05)
+
     def output(self):
         """Everything received from the serial port."""
         return self._serial.read_bytes().decode("cp437").replace("\r\n", "\n")

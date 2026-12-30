@@ -634,10 +634,6 @@ def test_desktop():
             check_equal(qemu.read_pixel(640, 754), titles)
 
 
-def get_color(qemu, x, y):
-    return int.from_bytes(qemu.read_pixel(x, y), "big")
-
-
 def test_window_management():
     """Snapping, workspaces and the keyboard shortcuts."""
     terminal = (900, 600)
@@ -650,16 +646,14 @@ def test_window_management():
 
         # another workspace is empty, and the terminal is still in the first one
         qemu.press("alt", "2")
-        time.sleep(0.2)
-        assert get_color(qemu, *terminal) != background
+        qemu.wait_for_other_pixel(*terminal, background)
         qemu.press("alt", "1")
         qemu.wait_for_pixel(*terminal, background)
 
         # take it to the third one
         qemu.press("alt", "shift", "3")
         qemu.press("alt", "1")
-        time.sleep(0.2)
-        assert get_color(qemu, *terminal) != background
+        qemu.wait_for_other_pixel(*terminal, background)
         qemu.press("alt", "tab")  # goes to its workspace
         qemu.wait_for_pixel(*terminal, background)
         qemu.press("alt", "1")
@@ -669,16 +663,17 @@ def test_window_management():
         qemu.wait_for_pixel(640, 640, plate)
         qemu.press("alt", "left")
         qemu.wait_for_pixel(30, 700, plate)
-        assert get_color(qemu, 1250, 700) != plate
+        qemu.wait_for_other_pixel(1250, 700, plate)
         qemu.press("alt", "right")
         qemu.wait_for_pixel(1250, 700, plate)
-        assert get_color(qemu, 30, 700) != plate
+        qemu.wait_for_other_pixel(30, 700, plate)
         qemu.press("alt", "up")
         qemu.wait_for_pixel(30, 700, plate)
         qemu.wait_for_pixel(1250, 700, plate)
         qemu.press("alt", "down")
+        qemu.wait_for_other_pixel(30, 700, plate)
+        qemu.wait_for_other_pixel(1250, 700, plate)
         qemu.wait_for_pixel(640, 640, plate)
-        assert get_color(qemu, 30, 700) != plate and get_color(qemu, 1250, 700) != plate
 
         # the same with the mouse, at the border of the screen
         qemu.move_mouse(500, 90 + 30)
@@ -695,8 +690,7 @@ def test_window_management():
         qemu.hold_button(False)
         qemu.wait_for_pixel(1180, 700, plate)
         qemu.press("alt", "q")
-        time.sleep(0.2)
-        assert get_color(qemu, 1180, 700) != plate
+        qemu.wait_for_other_pixel(1180, 700, plate)
 
         # the shortcuts didn't write anything
         qemu.press("alt", "3")
