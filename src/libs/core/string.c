@@ -52,3 +52,16 @@ int strcmp(const char *str1, const char *str2)
 
   return (unsigned char)*str1 - (unsigned char)*str2;
 }
+
+char *strrchr(const char *str, int chr)
+{
+  const char *last = NULL;
+  do
+  {
+    if (*str == (char)chr)
+    {
+      last = str;
+    }
+  } while (*str++ != '\0');
+  return (char *)last;
+}

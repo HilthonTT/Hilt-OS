@@ -20,7 +20,7 @@ PROMPT_START = "hilt:"
 PROMPT = "$ "
 
 # from left to right
-DOCK = ["terminal", "files", "notes", "calculator", "tetris", "settings", "power"]
+DOCK = ["launcher", "terminal", "files", "notes", "pictures", "calculator", "tetris", "settings", "power"]
 
 # QEMU names of the keys which aren't letters or digits
 KEY_NAMES = {
@@ -31,7 +31,8 @@ SHIFTED_KEYS = dict(zip('!@#$%^&*()_+:"<>?|', "1234567890-=;',./\\"))
 
 
 def dock_position(name):
-    return 338 + 58 * DOCK.index(name), 722
+    index = DOCK.index(name)
+    return 378 + 60 * index + 14 * (index > 0) + 14 * (name == "power"), 752
 
 
 class Qemu:
@@ -115,7 +116,7 @@ class Qemu:
     def move_mouse(self, x, y):
         """Moves the mouse to a position on the screen."""
         # the mouse only knows relative movements, so go to the corner first
-        self.move_mouse_by(-1200, -1200)
+        self.move_mouse_by(-2000, -2000)  # to the corner
         self.move_mouse_by(x, y)
         time.sleep(0.05)
 

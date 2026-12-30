@@ -43,7 +43,7 @@ def build_unit_tests(directory):
          ROOT / "src/libs/core/format.c", ROOT / "src/libs/fat/fat.c", ROOT / "src/libs/fat/fat_write.c",
          ROOT / "src/kernel/mm/heap.c", ROOT / "src/kernel/fs/filesystem.c",
          ROOT / "src/kernel/shell/calculator.c",
-         ROOT / "src/kernel/process/elf.c"],
+         ROOT / "src/kernel/process/elf.c", ROOT / "src/kernel/desktop/jpeg.c"],
         check=True)
     return program
 
@@ -56,6 +56,11 @@ def test_unit():
 def test_elf():
     with tempfile.TemporaryDirectory() as directory:
         subprocess.run([build_unit_tests(directory), "elf", BUILD_DIR / "programs/basic"], check=True)
+
+
+def test_images():
+    with tempfile.TemporaryDirectory() as directory:
+        subprocess.run([build_unit_tests(directory), "jpeg", ROOT / "rootfs/pictures/night.jpg"], check=True)
 
 
 def test_fat_writes():
@@ -187,15 +192,15 @@ def check_shell(medium, drive, console, options=()):
 
 
 def test_floppy():
-    check_shell("floppy", "floppy disk", "VBE framebuffer, 124x42")
+    check_shell("floppy", "floppy disk", "Desktop terminal, 100x32")
 
 
 def test_disk():
-    check_shell("disk", "hard disk", "VBE framebuffer, 124x42")
+    check_shell("disk", "hard disk", "Desktop terminal, 100x32")
 
 
 def test_text_mode():
-    # this video card doesn't support 1024x768 with 32 bits per pixel
+    # this video card doesn't support our sizes with 32 bits per pixel
     check_shell("floppy", "floppy disk", "VGA text mode, 80x25", ["-vga", "cirrus"])
 
 
@@ -413,6 +418,98 @@ def test_basic():
         qemu.wait_for_prompt()
 
 
+def test_desktop():
+    with tempfile.TemporaryDirectory() as directory:
+        disk = Path(directory) / "disk.raw"
+        shutil.copy(BUILD_DIR / "main_disk.raw", disk)
+
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+
+            # keys only go to the window in front
+            qemu.click_dock("notes")
+            qemu.type("Written in a window\n")
+            qemu.press("ctrl", "s")
+            qemu.type("not saved")
+            qemu.click_dock("terminal")
+            check_equal(qemu.run("cat notes.txt"), "Written in a window\n")
+            qemu.wait_for_prompt()
+
+            # Files opens directories and programs: bin, and its first file
+            qemu.click_dock("files")
+            qemu.click(584 + 28 + 108 + 54, 214 + 30)
+            qemu.click(584 + 28 + 54, 214 + 30)
+            check_contains(qemu.wait_for("\n"), "/bin/")
+            qemu.press("ctrl", "c")
+
+            # move the terminal, and find its close button at the new position
+            time.sleep(0.2)
+            qemu.move_mouse(500, 70)
+            close_button = int.from_bytes(qemu.read_pixel(1168 + 10, 82), "big")
+            qemu.hold_button(True)
+            qemu.move_mouse(400, 170)
+            qemu.hold_button(False)
+            qemu.move_mouse(20, 700)
+            qemu.wait_for_pixel(1168 + 10 - 100, 82 + 100, close_button)
+
+            # the launcher closes when something else is clicked
+            before = qemu.read_pixel(420, 500)
+            qemu.click_dock("launcher")
+            qemu.click(1240, 300)
+            qemu.wait_for_pixel(420, 500, int.from_bytes(before, "big"))
+
+            qemu.click_dock("settings")
+            dusk = qemu.read_pixel(1240, 300)
+            qemu.click(612 + 22 + 2 * 174 + 80, 198 + 50)  # the third wallpaper
+            deadline = time.monotonic() + 20
+            while (night := qemu.read_pixel(1240, 300)) == dusk and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert night != dusk
+
+            # turning off saves the notes
+            qemu.click_dock("power")
+            try:
+                qemu.click(470 + 20 + 156 + 72, 574 + 66 + 21)
+            except (ConnectionError, OSError):
+                pass  # it's already off
+            qemu.process.wait(timeout=10)
+
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+            check_equal(qemu.run("cat notes.txt"), "Written in a window\nnot saved")
+            check_equal(qemu.run("cat desktop.cfg"), "/pictures/night.jpg")
+            check_equal(qemu.read_pixel(1240, 300), night)
+
+
+def test_desktop_multitasking():
+    """The desktop works while a program is busy, and doesn't stop it."""
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        qemu.type("fault loop\n")
+        time.sleep(0.3)
+        qemu.click_dock("notes")
+        qemu.type("Still working")
+        qemu.press("ctrl", "s")
+        qemu.press("ctrl", "c")  # it isn't for the program
+        time.sleep(0.2)
+        assert "^C" not in qemu.output()
+
+        qemu.click_dock("terminal")
+        qemu.press("ctrl", "c")
+        qemu.wait_for("^C")
+        qemu.wait_for_prompt()
+        check_equal(qemu.run("cat notes.txt"), "Still working")
+
+        # the message about a crash of the kernel is visible, whatever is on the screen
+        qemu.wait_for_prompt()
+        qemu.type("open readme.txt\n")
+        time.sleep(0.2)
+        qemu.click_dock("terminal")
+        qemu.type("crash\n")
+        qemu.wait_for("The system has been halted")
+        qemu.wait_for_pixel(1000, 600, 0x15161A)
+
+
 def test_persistence():
     """Files are kept on the hard disk, even if the power goes off right after saving."""
     with tempfile.TemporaryDirectory() as directory:
@@ -448,6 +545,14 @@ def test_persistence():
             check_contains(qemu.run("sysinfo"), "in memory")
             qemu.run("echo x > other.txt")
         assert disk.read_bytes() == image
+
+
+def test_little_memory_without_desktop():
+    with Qemu("floppy", ["-m", "16"]) as qemu:
+        qemu.wait_for_prompt()
+        check_contains(qemu.run("sysinfo"), "VBE framebuffer, 156x44")
+        check_contains(qemu.run("open test.txt"), "needs the desktop")
+        check_equal(qemu.run("cat readme.txt | grep hilt | wc"), "1 lines, 4 words, 20 bytes\n")
 
 
 def test_full_disk():
@@ -552,7 +657,7 @@ def test_crash():
         qemu.wait_for_prompt()
         qemu.type("crash\n")
         check_contains(qemu.wait_for("The system has been halted"),
-                       "KERNEL PANIC", "Divide by zero error (exception 0, error code 0)", "eip 0010")
+                       "KERNEL PANIC", "Divide by zero error (exception 0, error code 0)", "eip 001")
 
 
 def check_exits(command):

@@ -1,5 +1,6 @@
 #include <arch/i686/io.h>
 #include <boot/bootparams.h>
+#include <desktop/desktop.h>
 #include <drivers/console/console.h>
 #include <drivers/console/framebuffer.h>
 #include <drivers/console/vga_text.h>
@@ -99,6 +100,7 @@ void __attribute__((cdecl, noreturn)) KernelMain(const BootParams *bootParams)
   }
 
   SYSCALL_Initialize();
+  DESKTOP_Start();
 
   STATUSBAR_Update();
   PrintBanner();

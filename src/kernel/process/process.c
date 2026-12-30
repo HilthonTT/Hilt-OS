@@ -145,6 +145,7 @@ void PROCESS_Run(const char *path, int argc, char **argv, ProcessInput input)
   i686_Paging_UnmapAllUser();
   kfree(allocation);
   CONSOLE_SetColor(CONSOLE_DEFAULT_COLOR);
+  CONSOLE_ShowCursor(true);
   if (KEYBOARD_IsInterrupted())
   {
     KEYBOARD_Flush(); // the shell shouldn't see that Ctrl+C

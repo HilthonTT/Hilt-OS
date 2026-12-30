@@ -8,4 +8,4 @@ How Hilt OS boots
 4. The kernel sets up the heap, the console, interrupts, memory protection and
    drivers. Then it mounts the hard disk, or the ramdisk when starting from a
    floppy.
-5. The shell starts.
+5. The desktop and the shell start, each one in its own thread.

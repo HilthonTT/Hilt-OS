@@ -1,0 +1,58 @@
+#pragma once
+
+#include "graphics.h"
+
+typedef enum
+{
+  ICON_LAUNCHER,
+  ICON_TERMINAL,
+  ICON_FILES,
+  ICON_NOTES,
+  ICON_PICTURES,
+  ICON_CALCULATOR,
+  ICON_SETTINGS,
+  ICON_POWER,
+  ICON_TETRIS,
+  ICON_SNAKE,
+  ICON_LIFE,
+  ICON_BASIC,
+  ICON_GUESS,
+  ICON_GRADIENT,
+
+  // for files
+  ICON_FOLDER,
+  ICON_DOCUMENT,
+  ICON_PICTURE,
+  ICON_PROGRAM,
+} IconId;
+
+#define ICON_SIZE 48
+
+void ICON_Draw(IconId icon, int x, int y);
+
+// Small drawings with only one color
+typedef enum
+{
+  SYMBOL_HOME,
+  SYMBOL_FOLDER,
+  SYMBOL_PROGRAM,
+  SYMBOL_DOCUMENT,
+  SYMBOL_PICTURE,
+  SYMBOL_BRUSH,
+  SYMBOL_COMPUTER,
+  SYMBOL_DISK,
+  SYMBOL_PLUS,
+  SYMBOL_CLOSE,
+  SYMBOL_MAXIMIZE,
+  SYMBOL_MINIMIZE,
+  SYMBOL_LEFT,
+  SYMBOL_RIGHT,
+  SYMBOL_BACKSPACE,
+  SYMBOL_SUN,
+  SYMBOL_MOON,
+  SYMBOL_ACTIVITY,
+} SymbolId;
+
+#define SYMBOL_SIZE 16
+
+void SYMBOL_Draw(SymbolId symbol, int x, int y, uint32_t color);

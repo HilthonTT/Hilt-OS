@@ -36,7 +36,7 @@ $(OBJ_DIR)/%.c.o: $(SRC_ROOT)/%.c
 
 $(OBJ_DIR)/%.asm.o: $(SRC_ROOT)/%.asm
 	@mkdir -p $(@D)
-	@$(TARGET_ASM) $(TARGET_ASMFLAGS) -MD $(@:.o=.d) -o $@ $<
+	@$(TARGET_ASM) $(TARGET_ASMFLAGS) -I$(SRC_ROOT)/ -MD $(@:.o=.d) -o $@ $<
 	@echo "--> Compiled: $*.asm"
 
 clean:

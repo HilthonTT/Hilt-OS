@@ -1,4 +1,5 @@
 #include "gradient.h"
+#include <desktop/desktop.h>
 #include <drivers/console/console.h>
 #include <drivers/console/framebuffer.h>
 #include <drivers/keyboard.h>
@@ -10,7 +11,7 @@
 #define COLOR_LEVELS 256
 
 // The gradient goes through these colors, 0xRRGGBB
-static const uint32_t g_Stops[] = {0x1B1816, 0x6B2F1A, 0xD9652B, 0xF0A940, 0xFFF1D0};
+static const uint32_t g_Stops[] = {0x15161A, 0x5B2A6B, 0xD9447A, 0xFF8A45, 0xFFE9C9};
 #define SEGMENTS (sizeof(g_Stops) / sizeof(g_Stops[0]) - 1)
 
 static uint8_t Interpolate(uint8_t from, uint8_t to, uint32_t position, uint32_t length)
@@ -54,6 +55,8 @@ bool GRADIENT_Run(void)
     return false;
   }
 
+  DESKTOP_SetPaused(true);
+
   uint32_t colors[COLOR_LEVELS];
   InitializeColors(colors);
 
@@ -80,5 +83,6 @@ bool GRADIENT_Run(void)
   }
 
   CONSOLE_Redraw();
+  DESKTOP_SetPaused(false);
   return true;
 }

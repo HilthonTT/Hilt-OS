@@ -2,8 +2,6 @@
 #include "x86.h"
 #include <core/memory.h>
 
-#define DESIRED_WIDTH 1024
-#define DESIRED_HEIGHT 768
 #define DESIRED_BPP 32
 
 #define VBE_END_OF_MODES 0xFFFF
@@ -68,13 +66,28 @@ typedef struct
 _Static_assert(sizeof(VbeInfoBlock) == 512, "wrong VbeInfoBlock layout");
 _Static_assert(sizeof(VbeModeInfo) == 256, "wrong VbeModeInfo layout");
 
-static bool IsSuitable(const VbeModeInfo *mode)
+// The best ones first
+static const struct
 {
-  return (mode->attributes & VBE_REQUIRED_ATTRIBUTES) == VBE_REQUIRED_ATTRIBUTES &&
-         mode->memory_model == VBE_MEMORY_MODEL_DIRECT_COLOR &&
-         mode->width == DESIRED_WIDTH &&
-         mode->height == DESIRED_HEIGHT &&
-         mode->bpp == DESIRED_BPP;
+  uint16_t Width, Height;
+} g_Sizes[] = {{1280, 800}, {1280, 720}, {1024, 768}};
+
+#define SIZE_COUNT (int)(sizeof(g_Sizes) / sizeof(g_Sizes[0]))
+
+// Position in the list of sizes; SIZE_COUNT if the mode can't be used
+static int GetRank(const VbeModeInfo *mode)
+{
+  int rank = 0;
+  if ((mode->attributes & VBE_REQUIRED_ATTRIBUTES) != VBE_REQUIRED_ATTRIBUTES ||
+      mode->memory_model != VBE_MEMORY_MODEL_DIRECT_COLOR || mode->bpp != DESIRED_BPP)
+  {
+    return SIZE_COUNT;
+  }
+  while (rank < SIZE_COUNT && (mode->width != g_Sizes[rank].Width || mode->height != g_Sizes[rank].Height))
+  {
+    rank++;
+  }
+  return rank;
 }
 
 void VIDEO_Initialize(FramebufferInfo *framebufferOut)
@@ -91,26 +104,30 @@ void VIDEO_Initialize(FramebufferInfo *framebufferOut)
     return;
   }
 
+  int bestRank = SIZE_COUNT;
+  uint16_t bestMode = 0;
   const uint16_t *modes = (const uint16_t *)(((uint32_t)info.VideoModeSegment << 4) + info.VideoModeOffset);
   for (; *modes != VBE_END_OF_MODES; modes++)
   {
-    if (!x86_Video_GetModeInfo(*modes, &modeInfo) || !IsSuitable(&modeInfo))
+    if (x86_Video_GetModeInfo(*modes, &modeInfo) && GetRank(&modeInfo) < bestRank)
     {
-      continue;
-    }
-
-    uint32_t font = x86_Video_GetFont();
-    if (x86_Video_SetMode(*modes | VBE_SET_MODE_LINEAR_FRAMEBUFFER))
-    {
-      framebufferOut->Address = modeInfo.framebuffer;
-      framebufferOut->Pitch = modeInfo.pitch;
-      framebufferOut->Width = modeInfo.width;
-      framebufferOut->Height = modeInfo.height;
-      framebufferOut->RedPosition = modeInfo.red_position;
-      framebufferOut->GreenPosition = modeInfo.green_position;
-      framebufferOut->BluePosition = modeInfo.blue_position;
-      framebufferOut->FontAddress = font;
-      return;
+      bestRank = GetRank(&modeInfo);
+      bestMode = *modes;
     }
   }
+
+  uint32_t font = x86_Video_GetFont();
+  if (bestRank == SIZE_COUNT || !x86_Video_GetModeInfo(bestMode, &modeInfo) ||
+      !x86_Video_SetMode(bestMode | VBE_SET_MODE_LINEAR_FRAMEBUFFER))
+  {
+    return;
+  }
+  framebufferOut->Address = modeInfo.framebuffer;
+  framebufferOut->Pitch = modeInfo.pitch;
+  framebufferOut->Width = modeInfo.width;
+  framebufferOut->Height = modeInfo.height;
+  framebufferOut->RedPosition = modeInfo.red_position;
+  framebufferOut->GreenPosition = modeInfo.green_position;
+  framebufferOut->BluePosition = modeInfo.blue_position;
+  framebufferOut->FontAddress = font;
 }

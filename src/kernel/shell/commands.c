@@ -8,6 +8,7 @@
 #include <arch/i686/cpu.h>
 #include <core/arrays.h>
 #include <core/string.h>
+#include <desktop/desktop.h>
 #include <drivers/console/console.h>
 #include <drivers/pit.h>
 #include <drivers/rtc.h>
@@ -40,6 +41,20 @@ static void edit(int argc, char **argv)
   if (FILES_Resolve(argv[1], path))
   {
     EDITOR_Run(path);
+  }
+}
+
+static void open(int argc, char **argv)
+{
+  (void)argc;
+  char path[FS_MAX_PATH];
+  if (!DESKTOP_IsRunning())
+  {
+    eprintf("This command needs the desktop.\n");
+  }
+  else if (FILES_Resolve(argv[1], path))
+  {
+    DESKTOP_OpenPath(path);
   }
 }
 
@@ -167,12 +182,14 @@ static void crash(int argc, char **argv)
 static void reboot(int argc, char **argv)
 {
   (void)argc, (void)argv;
+  DESKTOP_PrepareShutdown();
   HAL_Reboot();
 }
 
 static void shutdown(int argc, char **argv)
 {
   (void)argc, (void)argv;
+  DESKTOP_PrepareShutdown();
   HAL_PowerOff();
   printf("This machine can't be powered off by software. You can turn it off now.\n");
 }
@@ -188,6 +205,7 @@ static const Command g_Commands[] = {
     {"cat", "<file>...", "Show the contents of files", 1, FILES_cat},
     {"hexdump", "<file>", "Show a file in hexadecimal", 1, FILES_hexdump},
     {"edit", "<file>", "Edit a text file", 1, edit},
+    {"open", "<path>", "Open a file or directory in a window", 1, open},
     {"touch", "<file>...", "Create empty files", 1, FILES_touch},
     {"mkdir", "<directory>...", "Create directories", 1, FILES_mkdir},
     {"cp", "<from> <to>", "Copy a file", 2, FILES_cp},

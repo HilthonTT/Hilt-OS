@@ -2,6 +2,7 @@
 // on the host.
 
 #include <core/format.h>
+#include <desktop/jpeg.h>
 #include <drivers/ata.h>
 #include <fs/filesystem.h>
 #include <mm/heap.h>
@@ -445,11 +446,70 @@ static void TestPrograms(const char *path)
   CHECK(accepted > 0); // otherwise this tests nothing
 }
 
+static long GetAverage(const uint32_t *pixels, int count)
+{
+  long long sum = 0;
+  for (int i = 0; i < count; i++)
+  {
+    sum += (pixels[i] >> 16) + (pixels[i] >> 8 & 0xFF) + (pixels[i] & 0xFF);
+  }
+  return sum / count;
+}
+
+static void TestImages(const char *path)
+{
+  static uint8_t original[1 << 20];
+  int width, height;
+  FILE *file = fopen(path, "rb");
+  CHECK(file != NULL);
+  size_t size = fread(original, 1, sizeof(original), file);
+  fclose(file);
+
+  // the small version must look like the big one
+  CHECK(JPEG_GetSize(original, size, &width, &height) && width == 1280 && height == 800);
+  uint32_t *pixels = malloc(width * height * sizeof(uint32_t));
+  CHECK(JPEG_Decode(original, size, false, pixels));
+  long average = GetAverage(pixels, width * height);
+  CHECK(JPEG_Decode(original, size, true, pixels));
+  long difference = average - GetAverage(pixels, JPEG_Reduce(width) * JPEG_Reduce(height));
+  CHECK(average > 0 && labs(difference) <= 3);
+  free(pixels);
+
+  // broken files: the sanitizer finds the wrong accesses
+  srand(1);
+  int accepted = 0;
+  for (int i = 0; i < 150; i++)
+  {
+    size_t newSize = (rand() % 4 == 0) ? (size_t)rand() % size + 1 : size;
+    uint8_t *data = malloc(newSize);
+    memcpy(data, original, newSize);
+    for (int changes = rand() % 12; changes >= 0; changes--)
+    {
+      size_t position = rand() % ((rand() % 3) ? 700 : size);
+      data[position < newSize ? position : 0] = rand();
+    }
+    if (JPEG_GetSize(data, newSize, &width, &height) && width * height <= 4000000)
+    {
+      bool isReduced = rand() % 5 != 0;
+      int count = isReduced ? JPEG_Reduce(width) * JPEG_Reduce(height) : width * height;
+      pixels = malloc(count * sizeof(uint32_t));
+      accepted += JPEG_Decode(data, newSize, isReduced, pixels);
+      free(pixels);
+    }
+    free(data);
+  }
+  CHECK(accepted > 0);
+}
+
 int main(int argc, char **argv)
 {
   if (argc > 2 && strcmp(argv[1], "elf") == 0)
   {
     TestPrograms(argv[2]);
+  }
+  else if (argc > 2 && strcmp(argv[1], "jpeg") == 0)
+  {
+    TestImages(argv[2]);
   }
   else if (argc > 1)
   {

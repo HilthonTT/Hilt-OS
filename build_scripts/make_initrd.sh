@@ -11,7 +11,7 @@ fi
 
 TARGET=$1
 DIRECTORY=$2
-SIZE_KB=256
+SIZE_KB=896 # the bootloader and the kernel also need space in the floppy
 
 trap 'rm -f "$TARGET"' ERR
 

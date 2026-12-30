@@ -66,6 +66,8 @@ static int ReadInput(const Registers *regs)
 
 static int ReadKey(const Registers *regs)
 {
+  // games don't wait for keys, and the cursor would be in the way
+  CONSOLE_ShowCursor(regs->ebx != 0);
   return regs->ebx ? KEYBOARD_ReadKey(Idle) : KEYBOARD_TryReadKey();
 }
 
