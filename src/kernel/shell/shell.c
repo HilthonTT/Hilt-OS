@@ -32,8 +32,38 @@ static void PrintPrompt(void)
   printf("$ ");
 }
 
-// Returns the next word and moves the position after it; NULL at the end. The
-// line is modified: the words get a null terminator.
+// ---- Parsing ----
+
+// Finds a character which isn't between quotes; NULL if there isn't any
+static char *FindUnquoted(char *text, char wanted)
+{
+  bool isQuoted = false;
+  for (; *text; text++)
+  {
+    if (*text == '"')
+    {
+      isQuoted = !isQuoted;
+    }
+    else if (*text == wanted && !isQuoted)
+    {
+      return text;
+    }
+  }
+  return NULL;
+}
+
+static bool HasOpenQuote(const char *line)
+{
+  bool isOpen = false;
+  for (; *line; line++)
+  {
+    isOpen = isOpen != (*line == '"');
+  }
+  return isOpen;
+}
+
+// Returns the next word and moves the position after it; NULL at the end. The line is
+// modified: the words lose their quotes, and get a null terminator.
 static char *GetWord(char **position)
 {
   char *c = *position;
@@ -47,15 +77,21 @@ static char *GetWord(char **position)
   }
 
   char *word = c;
-  while (*c && !isspace(*c))
+  char *end = c; // without the quotes it can only be shorter
+  bool isQuoted = false;
+  for (; *c && (isQuoted || !isspace(*c)); c++)
   {
-    c++;
+    if (*c == '"')
+    {
+      isQuoted = !isQuoted;
+    }
+    else
+    {
+      *end++ = *c;
+    }
   }
-  if (*c)
-  {
-    *c++ = '\0';
-  }
-  *position = c;
+  *position = (*c != '\0') ? c + 1 : c;
+  *end = '\0';
   return word;
 }
 
@@ -64,37 +100,37 @@ static char *GetWord(char **position)
 static const char *Parse(char *line, ParsedCommand *commandOut)
 {
   char *word;
+  char *output = FindUnquoted(line, '>');
   *commandOut = (ParsedCommand){0};
 
-  while ((word = GetWord(&line)) != NULL)
+  if (output != NULL)
   {
-    if (commandOut->OutputPath != NULL)
+    *output++ = '\0';
+    commandOut->Append = (*output == '>');
+    output += commandOut->Append;
+    commandOut->OutputPath = GetWord(&output);
+    if (commandOut->OutputPath == NULL)
+    {
+      return "missing output file";
+    }
+    if (GetWord(&output) != NULL)
     {
       return "nothing can follow the output file";
     }
+  }
 
-    if (word[0] == '>')
-    {
-      commandOut->Append = (word[1] == '>');
-      word += commandOut->Append ? 2 : 1;
-      commandOut->OutputPath = *word ? word : GetWord(&line); // the space is optional
-      if (commandOut->OutputPath == NULL)
-      {
-        return "missing output file";
-      }
-    }
-    else if (commandOut->Argc < MAX_ARGS)
-    {
-      commandOut->Argv[commandOut->Argc++] = word;
-    }
-    else
+  while ((word = GetWord(&line)) != NULL)
+  {
+    if (commandOut->Argc == MAX_ARGS)
     {
       return "too many arguments";
     }
+    commandOut->Argv[commandOut->Argc++] = word;
   }
-
   return (commandOut->Argc == 0 && commandOut->OutputPath != NULL) ? "missing command" : NULL;
 }
+
+// ---- Running ----
 
 // Programs are files in /bin, or anywhere else if the name contains a slash
 static bool FindProgram(const char *name, char pathOut[FS_MAX_PATH])
@@ -105,22 +141,21 @@ static bool FindProgram(const char *name, char pathOut[FS_MAX_PATH])
   return FS_ResolvePath(directory, name, pathOut) && FS_Open(pathOut, &file);
 }
 
-static void Execute(ParsedCommand *command, ProcessInput input)
+// Returns false if the user stopped it with Ctrl+C
+static bool Execute(ParsedCommand *command, ProcessInput input)
 {
   char path[FS_MAX_PATH];
 
   if (COMMANDS_Execute(command->Argc, command->Argv))
   {
-    return;
+    return true;
   }
   if (FindProgram(command->Argv[0], path))
   {
-    PROCESS_Run(path, command->Argc, command->Argv, input);
+    return PROCESS_Run(path, command->Argc, command->Argv, input);
   }
-  else
-  {
-    eprintf("%s: command not found. Type 'help' for a list of commands.\n", command->Argv[0]);
-  }
+  eprintf("%s: command not found. Type 'help' for a list of commands.\n", command->Argv[0]);
+  return true;
 }
 
 // If the line ends with '&', removes it and returns true
@@ -145,7 +180,7 @@ static void RunInBackground(char *line)
   ParsedCommand command;
   char path[FS_MAX_PATH];
 
-  if (strchr(line, '|') != NULL || strchr(line, '>') != NULL)
+  if (FindUnquoted(line, '|') != NULL || FindUnquoted(line, '>') != NULL)
   {
     eprintf("programs in the background can't use | or >\n");
     return;
@@ -176,16 +211,17 @@ static void RunInBackground(char *line)
 
 // Runs commands separated by '|': the output of each one is the input of the next.
 // The output of the last one can go to a file. The commands run one after the other,
-// so everything has to fit in memory.
-static void Run(char *line)
+// so everything has to fit in memory. Returns false if the user stopped it with Ctrl+C.
+static bool Run(char *line)
 {
+  bool isStopped = false;
   ProcessInput input = {NULL, 0};
   char *inputBuffer = NULL;
 
   while (line != NULL)
   {
     ParsedCommand command;
-    char *next = strchr(line, '|');
+    char *next = FindUnquoted(line, '|');
     if (next != NULL)
     {
       *next++ = '\0';
@@ -212,7 +248,7 @@ static void Run(char *line)
 
     if (next == NULL && command.OutputPath == NULL)
     {
-      Execute(&command, input);
+      isStopped = !Execute(&command, input);
       break;
     }
 
@@ -224,13 +260,17 @@ static void Run(char *line)
     }
 
     StartCapture(output, MAX_CAPTURED_OUTPUT);
-    Execute(&command, input);
+    isStopped = !Execute(&command, input);
     size_t length = StopCapture();
 
     kfree(inputBuffer);
     inputBuffer = output;
     input = (ProcessInput){output, length};
 
+    if (isStopped)
+    {
+      break;
+    }
     if (length > MAX_CAPTURED_OUTPUT)
     {
       eprintf("%s: too much output\n", command.Argv[0]);
@@ -244,6 +284,36 @@ static void Run(char *line)
   }
 
   kfree(inputBuffer);
+  return !isStopped;
+}
+
+// Runs what is between the ';' of a line, one after the other, until Ctrl+C is pressed
+static void RunLine(char *line)
+{
+  if (HasOpenQuote(line))
+  {
+    eprintf("missing \"\n");
+    return;
+  }
+
+  while (line != NULL)
+  {
+    char *next = FindUnquoted(line, ';');
+    if (next != NULL)
+    {
+      *next++ = '\0';
+    }
+
+    if (RemoveAmpersand(line))
+    {
+      RunInBackground(line);
+    }
+    else if (!Run(line))
+    {
+      break;
+    }
+    line = next;
+  }
 }
 
 void SHELL_Run(void)
@@ -258,13 +328,7 @@ void SHELL_Run(void)
     {
       LINE_AddToHistory(line);
     }
-    if (RemoveAmpersand(line))
-    {
-      RunInBackground(line);
-    }
-    else
-    {
-      Run(line);
-    }
+    FILES_CheckCurrentDirectory(); // again, because the desktop works while the line is written
+    RunLine(line);
   }
 }

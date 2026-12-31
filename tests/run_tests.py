@@ -355,6 +355,46 @@ def test_programs():
         qemu.type("q")
         qemu.wait_for_prompt()
 
+
+def test_shell_syntax():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+
+        def check(command, expected=""):
+            check_equal(qemu.run(command), expected)
+
+        # quotes
+        check('echo "a  b" c"  "d ""e', "a  b c  d e\n")
+        check('echo "a | b; c > d &"', "a | b; c > d &\n")
+        check("echo don't", "don't\n")
+        check('echo "open', 'missing "\n')
+        check('cat readme.txt | grep "hard disk"',
+              "".join(line + "\n" for line in (ROOT / "rootfs/readme.txt").read_text().splitlines() if "hard disk" in line))
+        check('echo a | grep ""', "a\n")
+
+        # the spaces around a > are optional
+        check("echo one>a.txt")
+        check("echo two>>a.txt; cat a.txt", "one\ntwo\n")
+        check("echo x > a.txt b", "nothing can follow the output file\n")
+        check("> a.txt", "missing command\n")
+
+        # several commands
+        check("cd docs; pwd; ; cd ..; pwd;", "/docs\n/\n")
+        check("nothing; echo after", "nothing: command not found. Type 'help' for a list of commands.\nafter\n")
+        check("echo a | wc; echo b", "1 lines, 1 words, 2 bytes\nb\n")
+        for command in ("fault loop; echo after\n", "fault loop | wc; echo after\n"):  # Ctrl+C stops all of them
+            qemu.type(command)
+            time.sleep(0.4)
+            qemu.press("ctrl", "c")
+            qemu.wait_for("^C\n")
+            check_equal(qemu.wait_for("hilt:"), "")
+            qemu.wait_for_prompt()
+
+        # completion after a separator
+        qemu.type("echo a;sysi\t")
+        qemu.press("ret")
+        check_contains(qemu.wait_for("hilt:"), "Processor")
+
 def test_protection():
     """Programs can't break the kernel, or use its memory."""
     with Qemu() as qemu:

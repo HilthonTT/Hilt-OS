@@ -37,8 +37,8 @@ typedef struct Process
 // Runs a program in the foreground: it uses the console, and gets its keys. Returns when
 // it finishes or, if nothing needs its output, when it opens a window. The path must be
 // absolute. The input is what it can read with SYSCALL_READ_INPUT. Prints an error if
-// something goes wrong.
-void PROCESS_Run(const char *path, int argc, char **argv, ProcessInput input);
+// something goes wrong. Returns false if the user stopped it with Ctrl+C.
+bool PROCESS_Run(const char *path, int argc, char **argv, ProcessInput input);
 
 // Starts a program in the background, and returns immediately: its id, or 0 after
 // printing an error

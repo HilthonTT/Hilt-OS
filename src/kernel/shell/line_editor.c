@@ -229,11 +229,17 @@ static void AddFiles(Completion *completion, const char *directory)
   }
 }
 
+// What is between words, or between commands
+static bool IsSeparator(char c)
+{
+  return strchr(" \"|;>", c) != NULL;
+}
+
 static void Complete(Line *line)
 {
   // find the word before the cursor, and the part of it after the last slash
   size_t wordStart = line->Cursor;
-  while (wordStart > 0 && line->Text[wordStart - 1] != ' ')
+  while (wordStart > 0 && !IsSeparator(line->Text[wordStart - 1]))
   {
     wordStart--;
   }
@@ -243,13 +249,13 @@ static void Complete(Line *line)
     nameStart--;
   }
 
-  // commands are the first word of the line, or the first one after a '|'
+  // commands are the first word of the line, or the first one after a '|' or ';'
   size_t previous = wordStart;
   while (previous > 0 && line->Text[previous - 1] == ' ')
   {
     previous--;
   }
-  bool isCommand = nameStart == wordStart && (previous == 0 || line->Text[previous - 1] == '|');
+  bool isCommand = nameStart == wordStart && (previous == 0 || line->Text[previous - 1] == '|' || line->Text[previous - 1] == ';');
 
   char directory[SHELL_MAX_LINE];
   memcpy(directory, &line->Text[wordStart], nameStart - wordStart);

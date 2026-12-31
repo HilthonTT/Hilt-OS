@@ -209,13 +209,13 @@ int PROCESS_Start(const char *path, int argc, char **argv, const char *directory
   return (process != NULL) ? process->Id : 0;
 }
 
-void PROCESS_Run(const char *path, int argc, char **argv, ProcessInput input)
+bool PROCESS_Run(const char *path, int argc, char **argv, ProcessInput input)
 {
   KEYBOARD_ClearInterrupted(); // it was for something else
   Process *process = Create(path, argc, argv, FILES_GetCurrentDirectory(), input);
   if (process == NULL)
   {
-    return;
+    return true;
   }
 
   int id = process->Id;
@@ -228,10 +228,12 @@ void PROCESS_Run(const char *path, int argc, char **argv, ProcessInput input)
   g_Foreground = 0;
 
   CONSOLE_ShowCursor(true);
-  if (KEYBOARD_IsInterrupted())
+  bool isStopped = KEYBOARD_IsInterrupted();
+  if (isStopped)
   {
     KEYBOARD_Flush(); // the shell shouldn't see that Ctrl+C
   }
+  return !isStopped;
 }
 
 Process *PROCESS_Get(int index)

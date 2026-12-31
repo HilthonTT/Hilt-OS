@@ -385,6 +385,8 @@ static void help(int argc, char **argv)
   PrintPrograms();
   cprintf(COLOR_MUTED, "\n\n  help <command>          more about a command\n"
                        "  command > file          save the output; >> adds it to the end\n"
+                       "  command; command        run one after the other\n"
+                       "  \"some words\"            only one argument, with its spaces and symbols\n"
                        "  command | program       send the output to a program\n"
                        "  Tab                     complete names\n"
                        "  Ctrl+C                  stop a program\n");
