@@ -318,7 +318,7 @@ static void PrintName(const char *name, int *column)
     printf("\n%-11s", "");
     *column = 0;
   }
-  printf("%-10s", name);
+  printf("%-11s", name);
   (*column)++;
 }
 
