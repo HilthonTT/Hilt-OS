@@ -49,10 +49,14 @@ and continues from there. This is a learning project.
   saving the output to a file (`>` and `>>`), quotes (`"`), several commands in a line (`;`),
   and programs in the background (`&`). The terminal remembers the last 500 lines: go back
   with Page Up or the wheel of the mouse
+- **Scripts**: `run` runs the commands of a text file, and `/startup.txt` runs when the
+  system starts. Press Ctrl+C to skip it
 - **Memory protection**: the code of the kernel is read-only, and programs can't
   access anything of the kernel
 - **Drivers**: ATA hard disks, PS/2 keyboard and mouse, framebuffer, timer (PIT), real
-  time clock and serial port
+  time clock, serial port, PC speaker, and the PCI bus. ACPI is only used to turn off the
+  computer
+- **Kernel log** with the time of each message, on the serial port and with `dmesg`
 - **Boots from a floppy or a hard disk**, from FAT12, FAT16 or FAT32
 - Works without the desktop too: with little memory it uses the whole screen as a
   console, and without a graphics mode, the [80x25 text mode](docs/images/text-mode.png)
@@ -64,11 +68,13 @@ and continues from there. This is a learning project.
 | `touch`, `mkdir`, `cp`, `mv`, `rm` | Change the files. `cp -r` and `rm -r` work with whole directories |
 | `df` | Show how much space is free |
 | `echo`, `calc`, `date`, `history`, `clear`, `help` | Tools |
+| `run` | Run the commands of a text file |
 | `notify`, `screenshot` | Show a notification on the desktop, and save an image of the screen |
 | `sysinfo`, `meminfo`, `uptime` | Show information about the system |
+| `lspci`, `dmesg` | Show the devices of the computer, and the messages of the kernel |
 | `ps`, `kill` | Show the programs which are running, and stop them. Ctrl+C stops the one in the foreground |
 | `crash` | Divide by zero in the kernel, to see a kernel panic |
-| `reboot`, `shutdown` | `shutdown` only works in virtual machines, because there is no ACPI driver |
+| `reboot`, `shutdown` | Restart, or turn off the computer |
 | `snake`, `gradient` | A game and a graphics demo |
 
 | Programs | |
@@ -77,6 +83,8 @@ and continues from there. This is a learning project.
 | `grep`, `sort`, `wc`, `head`, `tail` | Work with text, from a file or a pipe |
 | `find` | Find files by their name, for example `find *.txt /` |
 | `cal` | Show the calendar of a month |
+| `beep`, `play` | Play a tone, or a melody: `play c d e f g-`, or `cat docs/ode.txt \| play` |
+| `sleep` | Wait some seconds, for scripts |
 | `tetris`, `mines`, `life` | Tetris, Minesweeper, and Conway's Game of Life |
 | `notes`, `calcpad` | The notes and the calculator of the desktop |
 | `fault` | Breaks the rules in different ways, to show the memory protection |
@@ -106,7 +114,7 @@ Delete deletes, Ctrl+N creates a folder, and Ctrl+X, Ctrl+C and Ctrl+V cut, copy
 
 It only uses one processor. The kernel can't be interrupted by other programs while it
 does something for one of them, for example reading a big file. File names have up to 8
-characters, plus 3 for the extension. There is no network, sound or USB driver (USB
+characters, plus 3 for the extension. There is no network, sound card or USB driver (USB
 keyboards and mice only work if the BIOS emulates PS/2 ones). It is tested in QEMU and
 Bochs, not on real computers.
 
@@ -259,7 +267,7 @@ creates the same files locally.
 │   ├── kernel/
 │   │   ├── arch/i686/      # GDT, IDT, interrupts, paging, user mode, port I/O
 │   │   ├── hal/            # hardware abstraction layer
-│   │   ├── drivers/        # disk, keyboard, mouse, timer, clock, serial port
+│   │   ├── drivers/        # disk, keyboard, mouse, timer, clock, serial port, speaker, PCI, ACPI
 │   │   │   └── console/    # text console, framebuffer and VGA text mode
 │   │   ├── mm/             # memory map and heap
 │   │   ├── fs/             # files, on the disk or in memory
