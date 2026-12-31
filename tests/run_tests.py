@@ -505,16 +505,17 @@ def test_speaker():
             qemu.run("play a5-")
             qemu.run("sleep 1")
             check_contains(qemu.run("beep 5"), "Usage: beep")
-            check_contains(qemu.run("play c h"), "h: not a note")
+            check_contains(qemu.run("play c--- h"), "h: not a note")
             qemu.command("quit")
             qemu.process.wait(timeout=10)
         sounds = get_sounds(path)
 
-    expected = [(440, 0.5), (880, 0.42), (262, 0.2)]
+    expected = [(440, 0.5), (880, 0.42), (262, 0.86)]
     assert len(sounds) == len(expected), sounds
     for (frequency, duration), (expected_frequency, expected_duration) in zip(sounds, expected):
         assert abs(frequency / expected_frequency - 1) < 0.03, sounds
-        # the clock of QEMU is late if the computer is busy
+        # the clock of QEMU is late if the computer is busy, and then it catches up, which can
+        # also make a sound some milliseconds shorter: they have to be long enough
         assert expected_duration * 0.9 < duration < expected_duration * 2.5, sounds
 
 
@@ -1438,12 +1439,7 @@ def test_crash():
 def check_exits(command):
     with Qemu() as qemu:
         qemu.wait_for_prompt()
-        qemu.type(command)
-        try:
-            qemu.press("ret")
-        except ConnectionError:
-            pass  # it was faster than us
-        qemu.process.wait(timeout=10)
+        qemu.run_until_exit(command)
 
 
 def test_reboot():
@@ -1459,14 +1455,9 @@ def test_acpi():
         with Qemu("floppy", ["-machine", machine]) as qemu:
             qemu.wait_for_prompt()
             check_contains(qemu.run("dmesg"), "Found ACPI")
-            qemu.type("shutdown")
-            try:
-                qemu.press("ret")
-            except ConnectionError:
-                pass  # it was faster than us
-            qemu.process.wait(timeout=10)
+            qemu.run_until_exit("shutdown")
             assert qemu.output().endswith("Turning off with ACPI.\n")
-    with Qemu("floppy", ["-no-acpi"]) as qemu:
+    with Qemu("floppy", ["-machine", "acpi=off"]) as qemu:
         qemu.wait_for_prompt()
         check_contains(qemu.run("dmesg"), "ACPI can't be used")
 

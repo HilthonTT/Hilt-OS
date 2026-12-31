@@ -34,6 +34,10 @@ def taskbar_position(name):
     return 640 + 44 * (TASKBAR.index(name) - len(TASKBAR) // 2), 776
 
 
+class VMStoppedError(RuntimeError):
+    """The computer was turned off, but QEMU hasn't exited yet."""
+
+
 class Qemu:
     def __init__(self, medium="floppy", options=()):
         """The medium can also be the path of a disk image, which will be modified."""
@@ -91,7 +95,8 @@ class Qemu:
                 raise ConnectionError("QEMU exited")
             reply = json.loads(line)
             if "error" in reply:
-                raise RuntimeError(reply["error"]["desc"])
+                description = reply["error"]["desc"]
+                raise (VMStoppedError if description == "VM not running" else RuntimeError)(description)
             if "return" in reply:
                 return reply["return"]
             # anything else is an event
@@ -201,6 +206,15 @@ class Qemu:
         self.type(command + "\n")
         self.wait_for(command + "\n")
         return self.wait_for(PROMPT_START)
+
+    def run_until_exit(self, command):
+        """Runs a shell command which turns off or restarts the computer."""
+        self.type(command)
+        try:
+            self.press("ret")
+        except (ConnectionError, VMStoppedError):
+            pass  # it was faster than us, before the key was released
+        self.process.wait(timeout=10)
 
     def wait_for_prompt(self):
         self.wait_for(PROMPT)
