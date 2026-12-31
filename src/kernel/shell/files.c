@@ -159,6 +159,14 @@ static bool ReadVisibleEntry(FAT_File *directory, FAT_DirectoryEntry *entryOut)
   return false;
 }
 
+// When it was modified
+static void PrintDate(const FAT_DirectoryEntry *entry)
+{
+  uint16_t date = entry->ModifiedDate, time = entry->ModifiedTime;
+  cprintf(COLOR_MUTED, "  %04u-%02u-%02u %02u:%02u\n", 1980u + (date >> 9), date >> 5 & 0x0Fu, date & 0x1Fu,
+          (unsigned)time >> 11, time >> 5 & 0x3Fu);
+}
+
 void FILES_ls(int argc, char **argv)
 {
   FAT_File directory;
@@ -181,7 +189,8 @@ void FILES_ls(int argc, char **argv)
     else
     {
       printf("  %-14s", name);
-      cprintf(COLOR_MUTED, "%8lu bytes\n", entry.Size);
+      cprintf(COLOR_MUTED, "%8lu bytes", entry.Size);
+      PrintDate(&entry);
     }
   }
 }
@@ -460,4 +469,20 @@ void FILES_mv(int argc, char **argv)
   {
     CheckStatus(argv[1], FS_Remove(source));
   }
+}
+
+void FILES_df(int argc, char **argv)
+{
+  (void)argc, (void)argv;
+  uint32_t freeSpace, total;
+  if (!FS_GetSpace(&freeSpace, &total))
+  {
+    eprintf("df: read error\n");
+    return;
+  }
+
+  uint32_t used = total - freeSpace;
+  cprintf(COLOR_MUTED, "      Size       Used       Free\n");
+  printf("%7lu KB %7lu KB %7lu KB", total, used, freeSpace);
+  cprintf(COLOR_MUTED, "   %llu%% used\n", (total > 0) ? (unsigned long long)used * 100 / total : 0);
 }

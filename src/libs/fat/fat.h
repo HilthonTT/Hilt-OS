@@ -17,6 +17,14 @@
 typedef bool (*FAT_ReadSectorsFn)(void *context, uint32_t lba, uint32_t count, void *dataOut);
 typedef bool (*FAT_WriteSectorsFn)(void *context, uint32_t lba, uint32_t count, const void *data);
 
+// The date and time are stored in 16 bits each
+typedef struct
+{
+  uint16_t Date, Time;
+} FAT_Timestamp;
+
+typedef FAT_Timestamp (*FAT_GetTimeFn)(void);
+
 typedef struct
 {
   uint8_t Name[11];
@@ -70,6 +78,7 @@ typedef struct
 {
   FAT_ReadSectorsFn ReadSectors;
   FAT_WriteSectorsFn WriteSectors; // NULL if the volume is read-only
+  FAT_GetTimeFn GetTime; // NULL if there is no clock: everything is from 1980
   void *Context;
 
   FAT_Type Type;
@@ -127,6 +136,15 @@ void FAT_GetEntryName(const FAT_DirectoryEntry *entry, char nameOut[FAT_NAME_SIZ
 
 // Volumes are read-only until this is called. It uses the context of FAT_Mount.
 FAT_Status FAT_EnableWrites(FAT_Volume *volume, FAT_WriteSectorsFn writeSectors);
+
+// For the dates of the files which are written from now on
+void FAT_SetClock(FAT_Volume *volume, FAT_GetTimeFn getTime);
+
+// The seconds are rounded down to an even number. Years are from 1980 to 2107.
+FAT_Timestamp FAT_EncodeTime(int year, int month, int day, int hour, int minute, int second);
+
+// Reads the whole file allocation table, which is slow. False if it can't be read.
+bool FAT_CountFreeClusters(FAT_Volume *volume, uint32_t *countOut);
 
 // Creates a file, or replaces its contents. If it fails, the old ones are kept.
 FAT_Status FAT_WriteFile(FAT_Volume *volume, const char *path, const void *data, uint32_t size);

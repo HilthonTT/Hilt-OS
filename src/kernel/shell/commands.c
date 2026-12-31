@@ -283,6 +283,7 @@ static const Command g_Commands[] = {
     {"cp", "<from> <to>", "Copy a file", 2, FILES_cp},
     {"mv", "<from> <to>", "Move or rename a file or directory", 2, FILES_mv},
     {"rm", "<path>...", "Delete files and empty directories", 1, FILES_rm},
+    {"df", "", "Show how much space is free", 0, FILES_df},
 
     {NULL, NULL, "Tools", 0, NULL},
     {"echo", "[text]...", "Print some text", 0, echo},

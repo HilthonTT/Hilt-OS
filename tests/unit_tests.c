@@ -6,6 +6,7 @@
 #include <desktop/bmp.h>
 #include <desktop/jpeg.h>
 #include <drivers/ata.h>
+#include <drivers/rtc.h>
 #include <fs/filesystem.h>
 #include <mm/heap.h>
 #include <process/elf.h>
@@ -52,6 +53,12 @@ bool ATA_Flush(const ATA_Partition *partition)
 {
   (void)partition;
   return false;
+}
+
+// The clock is only used by the kernel
+DateTime RTC_GetDateTime(void)
+{
+  return (DateTime){.Year = 2000, .Month = 1, .Day = 1};
 }
 
 typedef struct
@@ -230,6 +237,14 @@ static void TestCalculator(void)
   }
 }
 
+static void TestEncodedTime(void)
+{
+  FAT_Timestamp time = FAT_EncodeTime(2026, 12, 31, 23, 59, 58);
+  CHECK(time.Date == (46 << 9 | 12 << 5 | 31) && time.Time == (23 << 11 | 59 << 5 | 29));
+  time = FAT_EncodeTime(1900, 0, 0, 99, 99, 99); // nothing invalid is written
+  CHECK(time.Date == 0x0021 && time.Time == (23 << 11 | 59 << 5 | 29));
+}
+
 // ---- Writing to FAT file systems ----
 
 #define MODEL_FILES 60
@@ -297,6 +312,67 @@ static void CheckModelFile(FAT_Volume *volume, const char *path, int size, int s
   }
 }
 
+static int g_TestYear = 2001;
+
+static FAT_Timestamp GetTestTime(void)
+{
+  return FAT_EncodeTime(g_TestYear, 2, 3, 4, 5, 6);
+}
+
+static bool FindRootEntry(FAT_Volume *volume, const char *name, FAT_DirectoryEntry *entryOut)
+{
+  FAT_File root;
+  char entryName[FAT_NAME_SIZE];
+  CHECK(FAT_Open(volume, "/", &root));
+  while (FAT_ReadEntry(&root, entryOut))
+  {
+    FAT_GetEntryName(entryOut, entryName);
+    if (strcmp(entryName, name) == 0)
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void TestTimestamps(FAT_Volume *volume)
+{
+  FAT_DirectoryEntry entry;
+
+  CHECK(FAT_WriteFile(volume, "/time", "1", 1) == FAT_OK); // without a clock
+  CHECK(FindRootEntry(volume, "time", &entry) && entry.ModifiedDate == 0x0021 && entry.ModifiedTime == 0);
+  CHECK(FAT_Remove(volume, "/time") == FAT_OK);
+
+  FAT_SetClock(volume, GetTestTime);
+  CHECK(FAT_WriteFile(volume, "/time", "1", 1) == FAT_OK);
+  FAT_Timestamp created = GetTestTime();
+  g_TestYear = 2002;
+  FAT_Timestamp modified = GetTestTime();
+  CHECK(FAT_WriteFile(volume, "/time", "2", 1) == FAT_OK);
+  CHECK(FindRootEntry(volume, "time", &entry));
+  CHECK(entry.CreatedDate == created.Date && entry.CreatedTime == created.Time);
+  CHECK(entry.ModifiedDate == modified.Date && entry.ModifiedTime == modified.Time);
+
+  // moving isn't modifying
+  g_TestYear = 2003;
+  CHECK(FAT_Rename(volume, "/time", "/time2") == FAT_OK);
+  CHECK(FindRootEntry(volume, "time2", &entry) && entry.ModifiedDate == modified.Date);
+  CHECK(FAT_Remove(volume, "/time2") == FAT_OK);
+}
+
+static void TestFreeSpace(FAT_Volume *volume)
+{
+  static uint8_t data[MODEL_MAX_SIZE];
+  uint32_t before, after;
+  uint32_t clusterSize = volume->SectorsPerCluster * FAT_SECTOR_SIZE;
+
+  CHECK(FAT_CountFreeClusters(volume, &before) && before > 0 && before < volume->ClusterCount);
+  CHECK(FAT_WriteFile(volume, "/space", data, sizeof(data)) == FAT_OK);
+  CHECK(FAT_CountFreeClusters(volume, &after) && before - after == (sizeof(data) + clusterSize - 1) / clusterSize);
+  CHECK(FAT_Remove(volume, "/space") == FAT_OK);
+  CHECK(FAT_CountFreeClusters(volume, &after) && before == after);
+}
+
 // Modifies an image at random, while keeping track of what should be in it.
 // run_tests.py checks the result with fsck.fat.
 static void TestFatWrites(const char *imagePath)
@@ -330,6 +406,9 @@ static void TestFatWrites(const char *imagePath)
   CHECK(FAT_WriteFile(&volume, "/nothing/x", "x", 1) == FAT_ERROR_NOT_FOUND);
   CHECK(FAT_WriteFile(&volume, "/much too long", "x", 1) == FAT_ERROR_INVALID_NAME);
   CHECK(FAT_WriteFile(&volume, "/a*b", "x", 1) == FAT_ERROR_INVALID_NAME);
+
+  TestTimestamps(&volume);
+  TestFreeSpace(&volume);
 
   // a file with a long name, which was created by mtools
   CHECK(FAT_Rename(&volume, "/LONGFI~1.TEX", "/short.txt") == FAT_OK);
@@ -612,6 +691,7 @@ int main(int argc, char **argv)
     TestPaths();
     TestHeap();
     TestCalculator();
+    TestEncodedTime();
     TestBmp();
   }
 

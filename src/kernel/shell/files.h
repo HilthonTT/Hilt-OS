@@ -33,3 +33,4 @@ void FILES_mkdir(int argc, char **argv);
 void FILES_rm(int argc, char **argv);
 void FILES_cp(int argc, char **argv);
 void FILES_mv(int argc, char **argv);
+void FILES_df(int argc, char **argv);

@@ -9,7 +9,8 @@
 
 #define MAX_PATH 256
 #define MAX_DEPTH MAX_PATH // of directories; more than any path can have
-#define DEFAULT_DATE 0x0021 // 1980-01-01; there is no clock here
+#define FIRST_YEAR 1980
+#define LAST_YEAR 2107
 
 #define INFO_FREE_COUNT_OFFSET 488 // followed by the next free cluster
 #define INFO_HINTS_SIZE 8
@@ -230,6 +231,25 @@ static void SetEntryCluster(FAT_DirectoryEntry *entry, uint32_t cluster)
   entry->FirstClusterHigh = cluster >> 16;
 }
 
+static FAT_Timestamp GetTime(const FAT_Volume *volume)
+{
+  return (volume->GetTime != NULL) ? volume->GetTime() : FAT_EncodeTime(FIRST_YEAR, 1, 1, 0, 0, 0);
+}
+
+static void SetModified(FAT_DirectoryEntry *entry, FAT_Timestamp time)
+{
+  entry->ModifiedDate = time.Date;
+  entry->ModifiedTime = time.Time;
+  entry->AccessedDate = time.Date;
+}
+
+static void SetCreated(FAT_DirectoryEntry *entry, FAT_Timestamp time)
+{
+  entry->CreatedDate = time.Date;
+  entry->CreatedTime = time.Time;
+  SetModified(entry, time);
+}
+
 static bool FindEntry(FAT_File *directory, const uint8_t *shortName, FoundEntry *foundOut)
 {
   uint32_t firstPosition = directory->Position;
@@ -308,11 +328,9 @@ static FAT_Status AddNewEntry(FAT_Volume *volume, uint32_t directoryCluster, con
 {
   FAT_DirectoryEntry entry = {
       .Attributes = attributes,
-      .CreatedDate = DEFAULT_DATE,
-      .AccessedDate = DEFAULT_DATE,
-      .ModifiedDate = DEFAULT_DATE,
       .Size = size,
   };
+  SetCreated(&entry, GetTime(volume));
   memcpy(entry.Name, shortName, SHORT_NAME_SIZE);
   SetEntryCluster(&entry, cluster);
   return AddEntry(volume, directoryCluster, &entry);
@@ -469,6 +487,42 @@ FAT_Status FAT_EnableWrites(FAT_Volume *volume, FAT_WriteSectorsFn writeSectors)
   return FAT_OK;
 }
 
+void FAT_SetClock(FAT_Volume *volume, FAT_GetTimeFn getTime)
+{
+  volume->GetTime = getTime;
+}
+
+FAT_Timestamp FAT_EncodeTime(int year, int month, int day, int hour, int minute, int second)
+{
+  // a broken clock must not write dates which don't exist
+  year = max(min(year, LAST_YEAR), FIRST_YEAR);
+  month = max(min(month, 12), 1);
+  day = max(min(day, 31), 1);
+  hour = max(min(hour, 23), 0);
+  minute = max(min(minute, 59), 0);
+  second = max(min(second, 59), 0);
+  return (FAT_Timestamp){
+      .Date = (uint16_t)((year - FIRST_YEAR) << 9 | month << 5 | day),
+      .Time = (uint16_t)(hour << 11 | minute << 5 | second / 2),
+  };
+}
+
+bool FAT_CountFreeClusters(FAT_Volume *volume, uint32_t *countOut)
+{
+  uint32_t count = 0;
+  for (uint32_t i = 0; i < volume->ClusterCount; i++)
+  {
+    uint32_t next;
+    if (!FAT_NextCluster(volume, FIRST_DATA_CLUSTER + i, &next))
+    {
+      return false;
+    }
+    count += (next == FREE_CLUSTER);
+  }
+  *countOut = count;
+  return true;
+}
+
 FAT_Status FAT_WriteFile(FAT_Volume *volume, const char *path, const void *data, uint32_t size)
 {
   FAT_File directory;
@@ -505,6 +559,7 @@ FAT_Status FAT_WriteFile(FAT_Volume *volume, const char *path, const void *data,
   {
     uint32_t oldCluster = FAT_GetEntryCluster(volume, &found.Entry);
     SetEntryCluster(&found.Entry, cluster);
+    SetModified(&found.Entry, GetTime(volume));
     found.Entry.Size = size;
 
     if (WriteEntry(volume, found.Location, &found.Entry))
@@ -558,9 +613,7 @@ FAT_Status FAT_CreateDirectory(FAT_Volume *volume, const char *path)
     memset(entries[i].Name, ' ', SHORT_NAME_SIZE);
     memset(entries[i].Name, '.', i + 1);
     entries[i].Attributes = FAT_ATTRIBUTE_DIRECTORY;
-    entries[i].CreatedDate = DEFAULT_DATE;
-    entries[i].AccessedDate = DEFAULT_DATE;
-    entries[i].ModifiedDate = DEFAULT_DATE;
+    SetCreated(&entries[i], GetTime(volume));
   }
   SetEntryCluster(&entries[0], cluster);
   SetEntryCluster(&entries[1], (parentCluster == volume->RootCluster) ? 0 : parentCluster);

@@ -270,11 +270,16 @@ static void DrawStorage(Rect content)
 {
   const FAT_Volume *volume = FS_GetVolume();
   bool isPersistent = FS_IsPersistent();
-  Row rows[] = {{"Place", ""}, {"Size", ""}, {"File system", ""}, {"When you turn it off", ""}};
+  uint32_t freeSpace, total;
+  Row rows[] = {{"Place", ""}, {"Size", ""}, {"Free", "Unknown"}, {"File system", ""}, {"When you turn it off", ""}};
   strcpy(rows[0].Value, isPersistent ? "Hard disk" : "Memory");
   snprintf(rows[1].Value, sizeof(rows[1].Value), "%lu KB", volume->TotalSectors / (1024 / FAT_SECTOR_SIZE));
-  snprintf(rows[2].Value, sizeof(rows[2].Value), "FAT%d", volume->Type);
-  strcpy(rows[3].Value, isPersistent ? "Files are kept" : "Changes are lost");
+  if (FS_GetSpace(&freeSpace, &total))
+  {
+    snprintf(rows[2].Value, sizeof(rows[2].Value), "%lu KB", freeSpace);
+  }
+  snprintf(rows[3].Value, sizeof(rows[3].Value), "FAT%d", volume->Type);
+  strcpy(rows[4].Value, isPersistent ? "Files are kept" : "Changes are lost");
   DrawRows(content, rows, SIZE(rows));
 }
 

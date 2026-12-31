@@ -2,6 +2,7 @@
 #include <core/memory.h>
 #include <core/string.h>
 #include <drivers/ata.h>
+#include <drivers/rtc.h>
 
 typedef struct
 {
@@ -41,13 +42,23 @@ static bool WriteSectors(void *context, uint32_t lba, uint32_t count, const void
   return true;
 }
 
+static FAT_Timestamp GetTime(void)
+{
+  DateTime now = RTC_GetDateTime();
+  return FAT_EncodeTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second);
+}
+
 bool FS_MountRamdisk(uint32_t ramdiskAddress, uint32_t ramdiskSize)
 {
   g_Ramdisk.Data = (uint8_t *)ramdiskAddress;
   g_Ramdisk.SectorCount = ramdiskSize / FAT_SECTOR_SIZE;
 
-  return FAT_Mount(&g_Volume, ReadSectors, &g_Ramdisk) &&
-         FAT_EnableWrites(&g_Volume, WriteSectors) == FAT_OK;
+  if (!FAT_Mount(&g_Volume, ReadSectors, &g_Ramdisk) || FAT_EnableWrites(&g_Volume, WriteSectors) != FAT_OK)
+  {
+    return false;
+  }
+  FAT_SetClock(&g_Volume, GetTime);
+  return true;
 }
 
 static bool ReadPartition(void *context, uint32_t lba, uint32_t count, void *dataOut)
@@ -72,6 +83,7 @@ bool FS_MountDisk(void)
   }
 
   g_Volume = volume;
+  FAT_SetClock(&g_Volume, GetTime);
   g_IsPersistent = true;
   return true;
 }
@@ -100,6 +112,27 @@ uint32_t FS_GetChangeCount(void)
 const FAT_Volume *FS_GetVolume(void)
 {
   return &g_Volume;
+}
+
+bool FS_GetSpace(uint32_t *freeOut, uint32_t *totalOut)
+{
+  static bool isCounted = false;
+  static uint32_t freeClusters, countedAt;
+
+  if (!isCounted || countedAt != g_ChangeCount)
+  {
+    isCounted = FAT_CountFreeClusters(&g_Volume, &freeClusters);
+    countedAt = g_ChangeCount;
+    if (!isCounted)
+    {
+      return false;
+    }
+  }
+
+  // this can't overflow: there can't be more than 2^32 sectors
+  *freeOut = freeClusters * g_Volume.SectorsPerCluster / (1024 / FAT_SECTOR_SIZE);
+  *totalOut = g_Volume.ClusterCount * g_Volume.SectorsPerCluster / (1024 / FAT_SECTOR_SIZE);
+  return true;
 }
 
 bool FS_Open(const char *path, FAT_File *fileOut)

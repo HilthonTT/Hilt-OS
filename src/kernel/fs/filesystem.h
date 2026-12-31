@@ -20,6 +20,9 @@ bool FS_IsPersistent(void);
 
 const FAT_Volume *FS_GetVolume(void);
 
+// In KB. It is only counted again after a change. False if it can't be read.
+bool FS_GetSpace(uint32_t *freeOut, uint32_t *totalOut);
+
 // The path must be absolute
 bool FS_Open(const char *path, FAT_File *fileOut);
 
