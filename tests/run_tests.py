@@ -395,6 +395,59 @@ def test_shell_syntax():
         qemu.press("ret")
         check_contains(qemu.wait_for("hilt:"), "Processor")
 
+
+def test_directory_trees():
+    """cp -r and rm -r, dates and the free space."""
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+
+        def check(command, expected=""):
+            check_equal(qemu.run(command), expected)
+
+        space = qemu.run("df")
+        total, used, free, percentage = map(int, re.findall(r"\d+", space))
+        assert total == used + free and percentage == used * 100 // total, space
+        check("mkdir a a/b; echo one > a/one.txt; echo two > a/b/two.txt")
+        assert qemu.run("df") != space
+        today = time.strftime("%Y-%m-%d ", time.gmtime())
+        check_contains(qemu.run("ls a"), "one.txt              4 bytes  " + today)
+
+        check("cp a c", "a: is a directory; use cp -r to copy it\n")
+        check("cp -r a", "Usage: cp -r <from> <to>\n")
+        check("rm -r", "Usage: rm -r <path>...\n")
+        check("cp -r a c")
+        check("cat c/one.txt c/b/two.txt", "one\ntwo\n")
+        check("cp -r a c")  # in it, because it exists
+        check("cat c/a/b/two.txt", "two\n")
+        check("cp -r a a/b/x", "a/b/x: a directory can't be inside itself\n")
+        check("cp -r / all", "all: a directory can't be inside itself\n")
+        check("cp -r a/one.txt d.txt; cat d.txt; rm d.txt", "one\n")
+
+        # never the current directory
+        check("rm a", "a: the directory is not empty\n")
+        check("cd a/b")
+        check("rm -r /a", "/a: the current directory is in it\n")
+        check("rm -r /", "/: the current directory is in it\n")
+        check("rm -r .", ".: is the current directory\n")
+        check("cat two.txt", "two\n")
+        check("cd /")
+        check("rm -r /", "/: is the current directory\n")
+        check("rm -r a c nothing", "nothing: no such file or directory\n")
+        check("cat a/one.txt", "a/one.txt: no such file or directory\n")
+        check("df", space)
+
+        # the file manager can delete the directory where the shell is
+        check("mkdir zz zz/in; cd zz/in")
+        qemu.wait_for_prompt()
+        qemu.click_taskbar("files")
+        qemu.type("z")
+        qemu.press("delete")
+        time.sleep(0.1)
+        qemu.press("ret")
+        qemu.click_taskbar("terminal")
+        qemu.type("pwd\n")
+        qemu.wait_for("The current directory doesn't exist anymore. This is /\n/\n")
+
 def test_protection():
     """Programs can't break the kernel, or use its memory."""
     with Qemu() as qemu:

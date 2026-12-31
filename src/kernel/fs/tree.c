@@ -124,7 +124,8 @@ FAT_Status TREE_Copy(const char *path, const char *newPath)
   {
     return FAT_ERROR_EXISTS;
   }
-  if (strlen(newPath) > length && memcmp(path, newPath, length) == 0 && newPath[length] == '/')
+  if (length == 1 || // the root directory contains everything
+      (strlen(newPath) > length && memcmp(path, newPath, length) == 0 && newPath[length] == '/'))
   {
     return FAT_ERROR_INSIDE_ITSELF; // it would never end
   }

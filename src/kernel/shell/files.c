@@ -2,6 +2,7 @@
 #include <core/ctype.h>
 #include <core/memory.h>
 #include <core/string.h>
+#include <fs/tree.h>
 #include <mm/heap.h>
 #include <stdio.h>
 
@@ -344,11 +345,34 @@ void FILES_mkdir(int argc, char **argv)
   }
 }
 
+// Is the current directory this one, or inside of it?
+static bool ContainsCurrentDirectory(const char *path)
+{
+  size_t length = strlen(path);
+  if (strcmp(path, "/") == 0)
+  {
+    return true;
+  }
+  return strlen(g_CurrentDirectory) >= length && memcmp(g_CurrentDirectory, path, length) == 0 &&
+         (g_CurrentDirectory[length] == '\0' || g_CurrentDirectory[length] == '/');
+}
+
+static bool IsRecursive(int argc, char **argv)
+{
+  return argc > 1 && strcmp(argv[1], "-r") == 0;
+}
+
 void FILES_rm(int argc, char **argv)
 {
   char resolved[FS_MAX_PATH];
+  bool isRecursive = IsRecursive(argc, argv);
 
-  for (int i = 1; i < argc; i++)
+  if (isRecursive && argc < 3)
+  {
+    eprintf("Usage: rm -r <path>...\n");
+    return;
+  }
+  for (int i = isRecursive ? 2 : 1; i < argc; i++)
   {
     if (!FILES_Resolve(argv[i], resolved))
     {
@@ -359,7 +383,12 @@ void FILES_rm(int argc, char **argv)
       eprintf("%s: is the current directory\n", argv[i]);
       continue;
     }
-    CheckStatus(argv[i], FS_Remove(resolved));
+    if (isRecursive && ContainsCurrentDirectory(resolved))
+    {
+      eprintf("%s: the current directory is in it\n", argv[i]);
+      continue;
+    }
+    CheckStatus(argv[i], isRecursive ? TREE_Remove(resolved) : FS_Remove(resolved));
   }
 }
 
@@ -426,20 +455,37 @@ static bool Copy(char **argv, const char *source, const char *destination)
 
 void FILES_cp(int argc, char **argv)
 {
-  (void)argc;
   char source[FS_MAX_PATH], destination[FS_MAX_PATH];
-  if (ResolveBoth(argv, source, destination))
+  FAT_File file;
+  bool isRecursive = IsRecursive(argc, argv);
+
+  if (isRecursive)
+  {
+    argc--;
+    argv++; // the paths are the first ones again
+  }
+  if (argc < 3)
+  {
+    eprintf("Usage: cp -r <from> <to>\n");
+    return;
+  }
+  if (!ResolveBoth(argv, source, destination))
+  {
+    return;
+  }
+
+  if (!FS_Open(source, &file) || !file.IsDirectory)
   {
     Copy(argv, source, destination);
   }
-}
-
-// Is the current directory this one, or inside of it?
-static bool ContainsCurrentDirectory(const char *path)
-{
-  size_t length = strlen(path);
-  return strlen(g_CurrentDirectory) >= length && memcmp(g_CurrentDirectory, path, length) == 0 &&
-         (g_CurrentDirectory[length] == '\0' || g_CurrentDirectory[length] == '/');
+  else if (isRecursive)
+  {
+    CheckStatus(argv[2], TREE_Copy(source, destination));
+  }
+  else
+  {
+    eprintf("%s: is a directory; use cp -r to copy it\n", argv[1]);
+  }
 }
 
 void FILES_mv(int argc, char **argv)

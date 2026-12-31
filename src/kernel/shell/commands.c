@@ -280,9 +280,9 @@ static const Command g_Commands[] = {
     {"open", "<path>", "Open a file or directory in a window", 1, open},
     {"touch", "<file>...", "Create empty files", 1, FILES_touch},
     {"mkdir", "<directory>...", "Create directories", 1, FILES_mkdir},
-    {"cp", "<from> <to>", "Copy a file", 2, FILES_cp},
+    {"cp", "[-r] <from> <to>", "Copy a file or, with -r, a directory", 2, FILES_cp},
     {"mv", "<from> <to>", "Move or rename a file or directory", 2, FILES_mv},
-    {"rm", "<path>...", "Delete files and empty directories", 1, FILES_rm},
+    {"rm", "[-r] <path>...", "Delete files and empty directories; with -r, also what is in them", 1, FILES_rm},
     {"df", "", "Show how much space is free", 0, FILES_df},
 
     {NULL, NULL, "Tools", 0, NULL},
