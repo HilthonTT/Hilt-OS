@@ -478,6 +478,7 @@ def test_text_programs():
         check_contains(qemu.run("cal"), time.strftime("%Y", time.gmtime()))
         check_contains(qemu.run("cal 13"), "Usage: cal")
 
+
 def test_protection():
     """Programs can't break the kernel, or use its memory."""
     with Qemu() as qemu:

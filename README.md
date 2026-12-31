@@ -43,9 +43,12 @@ and continues from there. This is a learning project.
 - **Programs with windows**, like Tetris, the calculator and the notes: they send a list of
   shapes to the desktop, which draws them, and receive clicks and keys
 - **Files** are saved on the hard disk, in a FAT16 partition with the contents of
-  [`rootfs/`](rootfs). From a floppy, they are only kept in memory
+  [`rootfs/`](rootfs), with the date when they were modified. From a floppy, they are only
+  kept in memory
 - **Shell** with line editing, history, completion of names (Tab), pipes (`|`),
-  saving the output to a file (`>` and `>>`), and programs in the background (`&`)
+  saving the output to a file (`>` and `>>`), quotes (`"`), several commands in a line (`;`),
+  and programs in the background (`&`). The terminal remembers the last 500 lines: go back
+  with Page Up or the wheel of the mouse
 - **Memory protection**: the code of the kernel is read-only, and programs can't
   access anything of the kernel
 - **Drivers**: ATA hard disks, PS/2 keyboard and mouse, framebuffer, timer (PIT), real
@@ -58,7 +61,8 @@ and continues from there. This is a learning project.
 |---|---|
 | `ls`, `tree`, `cd`, `pwd`, `cat`, `hexdump` | Explore the files |
 | `edit`, `open` | Edit a file in the terminal, or open it in a window |
-| `touch`, `mkdir`, `cp`, `mv`, `rm` | Change the files |
+| `touch`, `mkdir`, `cp`, `mv`, `rm` | Change the files. `cp -r` and `rm -r` work with whole directories |
+| `df` | Show how much space is free |
 | `echo`, `calc`, `date`, `history`, `clear`, `help` | Tools |
 | `notify`, `screenshot` | Show a notification on the desktop, and save an image of the screen |
 | `sysinfo`, `meminfo`, `uptime` | Show information about the system |
@@ -70,7 +74,9 @@ and continues from there. This is a learning project.
 | Programs | |
 |---|---|
 | `basic` | BASIC interpreter: `basic` is interactive, `basic file.bas` runs a file |
-| `grep`, `sort`, `wc` | Work with text, from a file or a pipe |
+| `grep`, `sort`, `wc`, `head`, `tail` | Work with text, from a file or a pipe |
+| `find` | Find files by their name, for example `find *.txt /` |
+| `cal` | Show the calendar of a month |
 | `tetris`, `mines`, `life` | Tetris, Minesweeper, and Conway's Game of Life |
 | `notes`, `calcpad` | The notes and the calculator of the desktop |
 | `fault` | Breaks the rules in different ways, to show the memory protection |

@@ -11,6 +11,7 @@ Some things to try:
   edit notes.txt           write something
   sysinfo > info.txt       save the output of a command
   help | grep file         search in the output of a command
+  find *.txt               find files by their name
   basic basic/guess.bas    run a BASIC program, or write your own
   tetris                   play a game
   open pictures            look at the pictures, or use one as wallpaper
@@ -18,7 +19,8 @@ Some things to try:
   help                     list all the commands
 
 Press Tab to complete commands and file names, and the up and down
-arrows to get previous commands.
+arrows to get previous commands. Page Up shows what was in the
+terminal before.
 
 On the desktop, the Windows key (or Alt+Space) opens the start menu:
 write there to search for applications and files, or to calculate.
