@@ -29,6 +29,11 @@ bool LINE_IsWaiting(void)
   return g_Line != NULL && g_Line->Length == 0;
 }
 
+bool LINE_IsReading(void)
+{
+  return g_Line != NULL;
+}
+
 static unsigned GetOldestHistory(void)
 {
   return (g_HistoryCount > HISTORY_SIZE) ? g_HistoryCount - HISTORY_SIZE : 0;

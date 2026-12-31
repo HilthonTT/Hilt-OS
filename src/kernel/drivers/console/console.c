@@ -53,6 +53,10 @@ static void UpdateCell(int x, int y, Cell newCell)
 
 static void Scroll(void)
 {
+  if (g_Driver->OnScroll != NULL)
+  {
+    g_Driver->OnScroll();
+  }
   for (int y = CONSOLE_GetHeaderHeight(); y < g_Driver->Height - 1; y++)
   {
     for (int x = 0; x < g_Driver->Width; x++)

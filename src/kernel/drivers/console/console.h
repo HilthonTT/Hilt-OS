@@ -35,6 +35,9 @@ typedef struct
   // Drawing the cell again must erase the cursor, unless it is drawn by the hardware
   void (*DrawCursor)(int x, int y);
   void (*HideCursor)(void);
+
+  // Can be NULL. Called before the lines move up: the first one is going to disappear.
+  void (*OnScroll)(void);
 } ConsoleDriver;
 
 // Requires the heap. False if there is not enough memory.

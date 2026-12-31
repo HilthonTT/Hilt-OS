@@ -792,6 +792,48 @@ def test_window_management():
         check_equal(qemu.run("echo fine"), "fine\n")
 
 
+def test_scrolling_back():
+    """The terminal remembers the lines which aren't on its screen anymore."""
+    def read_terminal(qemu):
+        time.sleep(0.3)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "screen.ppm"
+            qemu.screenshot(path)
+            rows = path.read_bytes()[-1280 * 800 * 3:]
+        # without the last line, where the cursor is
+        return [rows[(y * 1280 + 240) * 3:(y * 1280 + 1020) * 3] for y in range(120, 640)]
+
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        qemu.move_mouse(20, 700)
+        qemu.run("clear")
+        qemu.run("cat readme.txt")
+        qemu.wait_for_prompt()
+        first = read_terminal(qemu)
+        qemu.run("cat docs/boot.txt docs/boot.txt docs/boot.txt")
+        qemu.wait_for_prompt()
+        last = read_terminal(qemu)
+        assert first != last
+
+        for _ in range(3):  # further than the beginning
+            qemu.press("pgup")
+        top = read_terminal(qemu)
+        assert top != last
+        for _ in range(3):
+            qemu.press("pgdn")
+        assert read_terminal(qemu) == last
+
+        # the wheel does the same, and writing goes back to the end
+        qemu.move_mouse(640, 300)
+        for _ in range(40):
+            qemu.hold_button(True, "wheel-up")
+            qemu.hold_button(False, "wheel-up")
+        qemu.move_mouse(20, 700)
+        assert read_terminal(qemu) == top
+        qemu.type("x\b")
+        assert read_terminal(qemu) == last
+
+
 def test_failed_launch():
     """An error of the desktop doesn't break the line which is being written."""
     with Qemu() as qemu:
