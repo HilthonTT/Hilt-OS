@@ -2,17 +2,15 @@
 
 char *strchr(const char *str, int chr)
 {
-  while (*str)
+  // the terminator is part of the string, like in the standard library
+  while (*str != (char)chr)
   {
-    if (*str == (char)chr)
+    if (*str++ == '\0')
     {
-      return (char *)str;
+      return NULL;
     }
-
-    ++str;
   }
-
-  return NULL;
+  return (char *)str;
 }
 
 char *strcpy(char *dst, const char *src)

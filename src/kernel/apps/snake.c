@@ -1,4 +1,5 @@
 #include "snake.h"
+#include <core/ctype.h>
 #include <core/memory.h>
 #include <core/minmax.h>
 #include <drivers/console/console.h>
@@ -249,7 +250,7 @@ unsigned SNAKE_Run(void)
 
     // One turn per step, otherwise two quick turns could make the snake go back
     // into itself. The other keys stay in the keyboard buffer.
-    int key = KEYBOARD_TryReadKey();
+    int key = tolower(KEYBOARD_TryReadKey()); // Caps Lock doesn't matter
     if (key == 'q' || key == KEY_ESCAPE || key == KEY_CTRL('c'))
     {
       break;

@@ -16,13 +16,13 @@ static bool StartsWith(const char *text, const char *prefix)
 
 static const char *Find(const char *line, const char *text)
 {
-  for (; *line; line++)
+  do
   {
     if (StartsWith(line, text))
     {
       return line;
     }
-  }
+  } while (*line++);
   return NULL;
 }
 

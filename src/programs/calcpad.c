@@ -153,6 +153,7 @@ static void OnKey(int key)
     break;
   case KEY_ESCAPE:
   case 'c':
+  case 'C':
     Press('C');
     break;
   default:

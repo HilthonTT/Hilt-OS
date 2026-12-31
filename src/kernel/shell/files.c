@@ -14,6 +14,25 @@ const char *FILES_GetCurrentDirectory(void)
   return g_CurrentDirectory;
 }
 
+void FILES_CheckCurrentDirectory(void)
+{
+  FAT_File file;
+  char parent[FS_MAX_PATH];
+  bool isMissing = false;
+
+  // the root directory always exists
+  while (strcmp(g_CurrentDirectory, "/") != 0 && (!FS_Open(g_CurrentDirectory, &file) || !file.IsDirectory))
+  {
+    isMissing = true;
+    FS_ResolvePath(g_CurrentDirectory, "..", parent);
+    strcpy(g_CurrentDirectory, parent);
+  }
+  if (isMissing)
+  {
+    eprintf("The current directory doesn't exist anymore. This is %s\n", g_CurrentDirectory);
+  }
+}
+
 bool FILES_Resolve(const char *path, char resolvedOut[FS_MAX_PATH])
 {
   if (!FS_ResolvePath(g_CurrentDirectory, path, resolvedOut))

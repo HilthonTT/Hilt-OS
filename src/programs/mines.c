@@ -259,6 +259,7 @@ static void OnClick(int x, int y, bool isRight)
 // Returns false to quit
 static bool OnKey(int key)
 {
+  key = tolower(key);
   if (key == 'q' || key == KEY_ESCAPE)
   {
     return false;

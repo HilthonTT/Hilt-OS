@@ -252,6 +252,7 @@ void SHELL_Run(void)
 
   for (;;)
   {
+    FILES_CheckCurrentDirectory();
     LINE_Read(line, PrintPrompt);
     if (line[0] != '\0')
     {

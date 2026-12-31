@@ -76,7 +76,7 @@ int main(void)
 
   for (;;)
   {
-    int key = TryReadKey();
+    int key = tolower(TryReadKey());
     if (key == 'q' || key == KEY_ESCAPE)
     {
       break;

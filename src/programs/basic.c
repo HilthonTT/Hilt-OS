@@ -643,6 +643,10 @@ static void AddLine(char *line)
     return;
   }
   int number = ParseNumber();
+  if (g_Error != NULL)
+  {
+    return;
+  }
   Peek(); // skip spaces
   StoreLine(number, g_Position);
 }

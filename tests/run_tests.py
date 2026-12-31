@@ -526,6 +526,8 @@ def test_basic():
         check("next", "NEXT without FOR\n")
         check("goto 5", "there is no line with that number\n")
         check("hello", "expected a variable, from A to Z\n")
+        check("99999999999 print 1", "the number is too big\n")
+        check("list")  # it wasn't added
         check("30 return")
         check("10 for i = 3 to 1 step -1: gosub 20: next i: end")
         check("20 print i*i;", "")

@@ -30,7 +30,7 @@ void STATUSBAR_Update(void)
   DateTime time = RTC_GetDateTime();
   char text[32];
   snprintf(text, sizeof(text), "%u %s %u   %02u:%02u",
-           time.Day, g_Months[(time.Month - 1) % 12], time.Year, time.Hour, time.Minute);
+           time.Day, g_Months[(time.Month + 11) % 12], time.Year, time.Hour, time.Minute);
 
   int width = CONSOLE_GetDriver()->Width;
   int length = (int)strlen(text);

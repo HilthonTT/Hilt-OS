@@ -7,6 +7,10 @@
 
 const char *FILES_GetCurrentDirectory(void);
 
+// It could have been deleted or moved, for example with the file manager. Then, goes to the
+// closest one which still exists.
+void FILES_CheckCurrentDirectory(void);
+
 // Gives the absolute path, in lower case
 bool FILES_Resolve(const char *path, char resolvedOut[FS_MAX_PATH]);
 

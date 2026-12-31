@@ -323,12 +323,12 @@ static int WaitForKey(uint32_t milliseconds)
       }
       if (event.Kind == EVENT_KEY)
       {
-        return event.Value;
+        return tolower(event.Value);
       }
     }
     else
     {
-      int key = TryReadKey();
+      int key = tolower(TryReadKey());
       if (key != KEY_NONE || remaining == 0)
       {
         return key;
