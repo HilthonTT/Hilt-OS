@@ -310,6 +310,10 @@ make clean-toolchain      # remove the sources and build files of the cross-comp
 make clean-toolchain-all  # remove the cross-compiler
 ```
 
+## Contributing
+
+Bug reports and pull requests are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## Credits
 
 The bootloader, the interrupt handling and the general structure come from the
