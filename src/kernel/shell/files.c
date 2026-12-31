@@ -102,9 +102,7 @@ static bool CheckStatus(const char *path, FAT_Status status)
   return status == FAT_OK;
 }
 
-// Reads a whole file, and leaves some more space after it. The result must be
-// freed; it is NULL if it fails.
-static char *ReadWholeFile(const char *path, FAT_File *file, size_t extraSpace)
+char *FILES_ReadWhole(const char *path, FAT_File *file, size_t extraSpace)
 {
   char *data = kmalloc(file->Size + extraSpace + 1); // never 0
 
@@ -136,7 +134,7 @@ bool FILES_Write(const char *path, const char *data, size_t size, bool append)
     return CheckStatus(path, FS_WriteFile(resolved, data, size));
   }
 
-  char *contents = ReadWholeFile(path, &file, size);
+  char *contents = FILES_ReadWhole(path, &file, size);
   if (contents == NULL)
   {
     return false;
@@ -443,7 +441,7 @@ static bool Copy(char **argv, const char *source, const char *destination)
     return false;
   }
 
-  char *data = ReadWholeFile(argv[1], &file, 0);
+  char *data = FILES_ReadWhole(argv[1], &file, 0);
   if (data == NULL)
   {
     return false;

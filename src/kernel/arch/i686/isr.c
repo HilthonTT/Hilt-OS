@@ -77,7 +77,7 @@ static void __attribute__((noreturn)) UnhandledException(const Registers *regs)
   uint32_t esp = (uint32_t)&regs->esp;
 
   CONSOLE_RestoreDriver(); // the desktop can't draw anymore
-  StopCapture();
+  StopCapture((Capture){0});
   printf("\n");
   CONSOLE_SetColor(CONSOLE_COLOR(COLOR_STRONG, COLOR_ERROR));
   printf(" KERNEL PANIC ");

@@ -396,6 +396,63 @@ def test_shell_syntax():
         check_contains(qemu.wait_for("hilt:"), "Processor")
 
 
+def write_file(qemu, name, *lines):
+    """With echo, because it is faster than an editor."""
+    for i, line in enumerate(lines):
+        qemu.run(f'echo "{line}" {">>" if i else ">"} {name}')
+        qemu.wait_for_prompt()
+
+
+def test_scripts():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        write_file(qemu, "a.txt", "# a comment", "", "  echo one | wc; echo two", "cd docs", "pwd", "nothing", "run /b.txt")
+        write_file(qemu, "b.txt", "echo in b > /c.txt", "cat /c.txt")
+        expected = ("1 lines, 1 words, 4 bytes\ntwo\n/docs\n"
+                    "nothing: command not found. Type 'help' for a list of commands.\nin b\n")
+        check_equal(qemu.run("run a.txt"), expected)
+        qemu.run("cd /")
+
+        # its output can be captured, even if it also captures the output of its commands
+        qemu.run("run a.txt | sort > /sorted.txt; cd /")
+        check_equal(qemu.run("cat sorted.txt"), "/docs\n1 lines, 1 words, 4 bytes\nin b\ntwo\n")
+
+        check_equal(qemu.run("run docs"), "docs: is a directory\n")
+        write_file(qemu, "loop.txt", "run /loop.txt", "echo end")
+        check_equal(qemu.run("run loop.txt"), "/loop.txt: too many scripts inside of others\n" + "end\n" * 4)
+
+        # Ctrl+C stops all of them
+        write_file(qemu, "b.txt", "echo begin", "sleep 100", "echo no")
+        qemu.type("run a.txt; echo no\n")
+        qemu.wait_for("begin\n")
+        time.sleep(0.3)
+        qemu.press("ctrl", "c")
+        qemu.wait_for("^C\n")
+        check_equal(qemu.wait_for("hilt:"), "")
+        qemu.wait_for_prompt()
+        check_equal(qemu.run("echo fine"), "fine\n")
+
+
+def test_startup_script():
+    with tempfile.TemporaryDirectory() as directory:
+        disk = Path(directory) / "disk.raw"
+        shutil.copy(BUILD_DIR / "main_disk.raw", disk)
+
+        with Qemu(disk) as qemu:
+            qemu.wait_for_prompt()
+            write_file(qemu, "startup.txt", "echo from the script", "reboot")
+        with Qemu(disk) as qemu:
+            qemu.wait_for("from the script\n")
+            qemu.process.wait(timeout=10)
+        with Qemu(disk) as qemu:  # it can be skipped
+            qemu.wait_for("to skip it.\n")
+            time.sleep(0.2)
+            qemu.press("ctrl", "c")
+            check_equal(qemu.wait_for("hilt:"), "")
+            qemu.wait_for_prompt()
+            check_equal(qemu.run("echo fine"), "fine\n")
+
+
 def test_kernel_log():
     with Qemu("disk") as qemu:
         qemu.wait_for_prompt()

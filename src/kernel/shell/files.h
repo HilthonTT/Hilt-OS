@@ -18,6 +18,10 @@ bool FILES_Open(const char *path, FAT_File *fileOut);
 bool FILES_OpenRegular(const char *path, FAT_File *fileOut);
 bool FILES_OpenDirectory(const char *path, FAT_File *fileOut);
 
+// Reads a whole file, and leaves some more space after it. The result must be freed; it is
+// NULL if it fails. There is always place for a terminator.
+char *FILES_ReadWhole(const char *path, FAT_File *file, size_t extraSpace);
+
 // Appends data to a file, or replaces its contents
 bool FILES_Write(const char *path, const char *data, size_t size, bool append);
 

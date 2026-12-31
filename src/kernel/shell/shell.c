@@ -4,13 +4,18 @@
 #include "line_editor.h"
 #include <core/ctype.h>
 #include <core/string.h>
+#include <drivers/keyboard.h>
+#include <drivers/pit.h>
 #include <mm/heap.h>
 #include <process/process.h>
+#include <process/thread.h>
 #include <stdio.h>
 #include <version.h>
 
 #define MAX_ARGS 32
 #define MAX_CAPTURED_OUTPUT (128 * 1024)
+#define MAX_SCRIPT_DEPTH 4 // scripts which run other ones
+#define STARTUP_DELAY 1000 // milliseconds
 
 typedef struct
 {
@@ -19,6 +24,9 @@ typedef struct
   const char *OutputPath; // NULL if the output isn't redirected to a file
   bool Append;
 } ParsedCommand;
+
+static int g_ScriptDepth = 0;
+static bool g_IsScriptStopped = false; // with Ctrl+C
 
 void SHELL_PrintHistory(void)
 {
@@ -148,7 +156,7 @@ static bool Execute(ParsedCommand *command, ProcessInput input)
 
   if (COMMANDS_Execute(command->Argc, command->Argv))
   {
-    return true;
+    return !g_IsScriptStopped; // the command can be a script
   }
   if (FindProgram(command->Argv[0], path))
   {
@@ -259,9 +267,9 @@ static bool Run(char *line)
       break;
     }
 
-    StartCapture(output, MAX_CAPTURED_OUTPUT);
+    Capture previous = StartCapture(output, MAX_CAPTURED_OUTPUT); // of a script
     isStopped = !Execute(&command, input);
-    size_t length = StopCapture();
+    size_t length = StopCapture(previous);
 
     kfree(inputBuffer);
     inputBuffer = output;
@@ -287,13 +295,14 @@ static bool Run(char *line)
   return !isStopped;
 }
 
-// Runs what is between the ';' of a line, one after the other, until Ctrl+C is pressed
-static void RunLine(char *line)
+// Runs what is between the ';' of a line, one after the other. Returns false if the user
+// stopped it with Ctrl+C.
+static bool RunLine(char *line)
 {
   if (HasOpenQuote(line))
   {
     eprintf("missing \"\n");
-    return;
+    return true;
   }
 
   while (line != NULL)
@@ -310,18 +319,103 @@ static void RunLine(char *line)
     }
     else if (!Run(line))
     {
-      break;
+      return false;
     }
     line = next;
   }
+  return true;
+}
+
+static void RunLines(char *text)
+{
+  while (text != NULL && !g_IsScriptStopped)
+  {
+    char *line = text;
+    text = strchr(line, '\n');
+    if (text != NULL)
+    {
+      *text++ = '\0';
+    }
+    while (isspace(*line))
+    {
+      line++;
+    }
+
+    if (KEYBOARD_IsInterrupted()) // while a command was running
+    {
+      KEYBOARD_Flush();
+      eprintf("^C\n");
+      g_IsScriptStopped = true;
+    }
+    else if (*line != '#')
+    {
+      FILES_CheckCurrentDirectory();
+      g_IsScriptStopped = !RunLine(line) || g_IsScriptStopped;
+    }
+  }
+}
+
+void SHELL_RunScript(const char *path)
+{
+  FAT_File file;
+  if (g_ScriptDepth == MAX_SCRIPT_DEPTH)
+  {
+    eprintf("%s: too many scripts inside of others\n", path);
+    return;
+  }
+  if (!FILES_OpenRegular(path, &file))
+  {
+    return;
+  }
+
+  char *text = FILES_ReadWhole(path, &file, 0);
+  if (text == NULL)
+  {
+    return;
+  }
+  text[file.Size] = '\0';
+
+  if (g_ScriptDepth == 0)
+  {
+    KEYBOARD_ClearInterrupted(); // it was for something else
+  }
+  g_ScriptDepth++;
+  RunLines(text);
+  g_ScriptDepth--;
+  kfree(text);
+}
+
+// There is some time to press Ctrl+C: a script could restart the computer every time
+static void RunStartupScript(void)
+{
+  FAT_File file;
+  if (!FS_Open(SHELL_STARTUP_SCRIPT, &file) || file.IsDirectory)
+  {
+    return;
+  }
+
+  cprintf(COLOR_MUTED, "Running " SHELL_STARTUP_SCRIPT ". Press Ctrl+C to skip it.\n");
+  uint64_t end = PIT_GetMilliseconds() + STARTUP_DELAY;
+  while (PIT_GetMilliseconds() < end && !KEYBOARD_IsInterrupted())
+  {
+    THREAD_Wait();
+  }
+  if (KEYBOARD_IsInterrupted())
+  {
+    KEYBOARD_Flush();
+    return;
+  }
+  SHELL_RunScript(SHELL_STARTUP_SCRIPT);
 }
 
 void SHELL_Run(void)
 {
   char line[SHELL_MAX_LINE];
 
+  RunStartupScript();
   for (;;)
   {
+    g_IsScriptStopped = false;
     FILES_CheckCurrentDirectory();
     LINE_Read(line, PrintPrompt);
     if (line[0] != '\0')

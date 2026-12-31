@@ -4,18 +4,11 @@
 #include <log.h>
 #include <stdarg.h>
 
-typedef struct
-{
-  char *Data;
-  size_t Size;
-  size_t Length; // also counts what didn't fit
-} Buffer;
-
-static Buffer g_Capture; // Data is NULL if the output isn't being captured
+static Capture g_Capture;
 
 static void AppendToBuffer(char c, void *context)
 {
-  Buffer *buffer = (Buffer *)context;
+  Capture *buffer = (Capture *)context;
   if (buffer->Length < buffer->Size)
   {
     buffer->Data[buffer->Length] = c;
@@ -111,7 +104,7 @@ void dprintf(const char *fmt, ...)
 
 void snprintf(char *text, size_t size, const char *fmt, ...)
 {
-  Buffer buffer = {text, size - 1, 0}; // keep space for the terminator
+  Capture buffer = {text, size - 1, 0}; // keep space for the terminator
 
   va_list args;
   va_start(args, fmt);
@@ -121,15 +114,18 @@ void snprintf(char *text, size_t size, const char *fmt, ...)
   text[(buffer.Length < buffer.Size) ? buffer.Length : buffer.Size] = '\0';
 }
 
-void StartCapture(char *buffer, size_t size)
+Capture StartCapture(char *buffer, size_t size)
 {
-  g_Capture = (Buffer){buffer, size, 0};
+  Capture previous = g_Capture;
+  g_Capture = (Capture){buffer, size, 0};
+  return previous;
 }
 
-size_t StopCapture(void)
+size_t StopCapture(Capture previous)
 {
-  g_Capture.Data = NULL;
-  return g_Capture.Length;
+  size_t length = g_Capture.Length;
+  g_Capture = previous;
+  return length;
 }
 
 bool IsCapturing(void)

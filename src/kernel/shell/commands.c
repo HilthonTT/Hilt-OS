@@ -48,6 +48,12 @@ static void edit(int argc, char **argv)
   }
 }
 
+static void run(int argc, char **argv)
+{
+  (void)argc;
+  SHELL_RunScript(argv[1]);
+}
+
 static void open(int argc, char **argv)
 {
   (void)argc;
@@ -318,6 +324,7 @@ static const Command g_Commands[] = {
     {"screenshot", "", "Save an image of the screen in /shots", 0, screenshot},
     {"calc", "<expression>", "Calculate, for example: calc (1 + 2) * 0x10", 1, calc},
     {"date", "", "Show the date and time", 0, date},
+    {"run", "<file>", "Run the commands of a text file; " SHELL_STARTUP_SCRIPT " runs when the system starts", 1, run},
     {"history", "", "Show the last commands", 0, history},
     {"clear", "", "Clear the screen", 0, clear},
     {"help", "[command]", "Explain the commands", 0, help},
