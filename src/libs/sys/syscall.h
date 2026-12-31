@@ -49,5 +49,6 @@ typedef enum
   SYSCALL_GET_STYLE,     // (style): see <desktop/style.h>
 
   SYSCALL_GET_DATE,      // (date): see <drivers/rtc.h>
+  SYSCALL_PLAY_TONE,     // (frequency, milliseconds): 0, or -1; see <drivers/speaker.h>
   SYSCALL_COUNT,
 } Syscall;

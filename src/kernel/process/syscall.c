@@ -13,6 +13,7 @@
 #include <drivers/keyboard.h>
 #include <drivers/pit.h>
 #include <drivers/rtc.h>
+#include <drivers/speaker.h>
 #include <fs/filesystem.h>
 #include <shell/statusbar.h>
 #include <stddef.h>
@@ -312,6 +313,8 @@ static int Dispatch(const Registers *regs)
     return GetStyle(regs);
   case SYSCALL_GET_DATE:
     return GetDate(regs);
+  case SYSCALL_PLAY_TONE:
+    return SPEAKER_Play(regs->ebx, regs->ecx) ? 0 : -1;
   default:
     return -1;
   }

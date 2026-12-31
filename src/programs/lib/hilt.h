@@ -10,6 +10,7 @@
 #include <drivers/console/console.h> // only for the colors
 #include <drivers/keyboard.h>        // only for the keys
 #include <drivers/rtc.h>             // only for the type of the date
+#include <drivers/speaker.h>         // only for the limits
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -29,6 +30,10 @@ int TryReadKey(void); // returns KEY_NONE if no key was pressed
 void Sleep(uint32_t milliseconds);
 uint32_t GetTime(void); // milliseconds since the system started
 DateTime GetDate(void);
+
+// Starts a tone in the speaker, and doesn't wait until it ends. False if the frequency (in
+// Hz) or the duration are out of range: see <drivers/speaker.h>
+bool PlayTone(uint32_t frequency, uint32_t milliseconds);
 
 // Returns the size of the file, -1 if it doesn't exist, or -2 if it can't be read. If it is
 // bigger than the buffer, only the beginning is read.

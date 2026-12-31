@@ -163,6 +163,11 @@ DateTime GetDate(void)
   return date;
 }
 
+bool PlayTone(uint32_t frequency, uint32_t milliseconds)
+{
+  return SystemCall(SYSCALL_PLAY_TONE, frequency, milliseconds, 0, 0) == 0;
+}
+
 bool ParseCount(const char *text, int *numberOut)
 {
   int number = 0;

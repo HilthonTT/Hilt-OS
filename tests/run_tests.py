@@ -167,7 +167,7 @@ def check_shell(medium, drive, console, options=()):
             check_equal(qemu.run("cat " + file), (rootfs / file).read_text())
 
         check_contains(qemu.run("ls"), "  docs/\n", "readme.txt", "26 bytes", "bin/")
-        check_contains(qemu.run("tree"), "/\n", "  docs/\n    boot.txt\n")
+        check_contains(qemu.run("tree"), "/\n", "  docs/\n", "    boot.txt\n")
         qemu.run("cd MyDir/../docs")
         check_equal(qemu.run("pwd"), "/docs\n")
         check_contains(qemu.run("ls"), "boot.txt")
@@ -482,6 +482,42 @@ def test_pci():
         check_contains(output, "IDE controller            Intel\n", "PCI bridge ", "Ethernet controller ")
 
 
+def test_speaker():
+    """Records the sound, and measures its frequency."""
+    def get_sounds(path):
+        """(frequency, duration) of each one. The silences aren't in the file."""
+        data = path.read_bytes()[44:]  # after the header; 44100 Hz, 16 bits, 2 channels
+        samples = [sample[0] for sample in struct.iter_unpack("<hh", data[:len(data) // 4 * 4])]
+        changes = [i for i in range(1, len(samples)) if (samples[i] > 0) != (samples[i - 1] > 0)]
+        sounds = []  # lengths of the half waves
+        for length in (end - begin for begin, end in zip(changes, changes[1:])):
+            if not sounds or abs(length / sounds[-1][0] - 1) > 0.15:
+                sounds.append([])
+            sounds[-1].append(length)
+        return [(44100 / 2 * len(sound) / sum(sound), sum(sound) / 44100) for sound in sounds if len(sound) > 10]
+
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "sound.wav"
+        with Qemu("floppy", ["-audiodev", f"wav,id=audio,path={path}", "-machine", "pcspk-audiodev=audio"]) as qemu:
+            qemu.wait_for_prompt()
+            qemu.run("beep 440 500")
+            qemu.run("sleep 1")
+            qemu.run("play a5-")
+            qemu.run("sleep 1")
+            check_contains(qemu.run("beep 5"), "Usage: beep")
+            check_contains(qemu.run("play c h"), "h: not a note")
+            qemu.command("quit")
+            qemu.process.wait(timeout=10)
+        sounds = get_sounds(path)
+
+    expected = [(440, 0.5), (880, 0.42), (262, 0.2)]
+    assert len(sounds) == len(expected), sounds
+    for (frequency, duration), (expected_frequency, expected_duration) in zip(sounds, expected):
+        assert abs(frequency / expected_frequency - 1) < 0.03, sounds
+        # the clock of QEMU is late if the computer is busy
+        assert expected_duration * 0.9 < duration < expected_duration * 2.5, sounds
+
+
 def test_directory_trees():
     """cp -r and rm -r, dates and the free space."""
     with Qemu() as qemu:
@@ -551,10 +587,10 @@ def test_text_programs():
         check("tail -1 test.txt", "Hello world from a file!!!\n")  # without a newline at the end
         check_contains(qemu.run("head -x readme.txt"), "Usage: head")
 
-        check("find *.txt docs", "docs/boot.txt\n")
+        check("find bo*.txt docs", "docs/boot.txt\n")
         check("find BOOT", "docs/boot.txt\n")
         check("find b??t.* /", "/docs/boot.txt\n")
-        assert sorted(qemu.run("find *.txt").split()) == ["docs/boot.txt", "mydir/test.txt", "readme.txt", "test.txt"]
+        assert sorted(qemu.run("find *.txt").split()) == ["docs/boot.txt", "docs/ode.txt", "mydir/test.txt", "readme.txt", "test.txt"]
         check("find mydir", "mydir/\n")
         check("find nothing", "nothing found\n")
         check_contains(qemu.run("find x readme.txt"), "readme.txt: not a directory")

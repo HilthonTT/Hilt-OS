@@ -1,4 +1,5 @@
 #include "pit.h"
+#include "speaker.h"
 #include <arch/i686/io.h>
 #include <arch/i686/irq.h>
 #include <process/thread.h>
@@ -6,7 +7,6 @@
 #define PIT_CHANNEL0_PORT 0x40
 #define PIT_COMMAND_PORT 0x43
 #define PIT_CMD_CHANNEL0_RATE_GENERATOR 0x34 // channel 0, low byte then high byte, mode 2
-#define PIT_BASE_FREQUENCY 1193182
 #define TICKS_PER_SECOND 1000 // one tick is one millisecond
 
 static volatile uint64_t g_Ticks = 0;
@@ -15,6 +15,7 @@ static void PIT_HandleInterrupt(Registers *regs)
 {
   (void)regs;
   g_Ticks++;
+  SPEAKER_HandleTick();
 }
 
 void PIT_Initialize(void)
