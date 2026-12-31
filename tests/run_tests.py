@@ -399,7 +399,8 @@ def test_shell_syntax():
 def test_kernel_log():
     with Qemu("disk") as qemu:
         qemu.wait_for_prompt()
-        check_contains(qemu.run("dmesg"), f"] Hilt OS {VERSION} with ", "PCI devices.\n", "Found an ATA disk with ", "The files are on the hard disk, in FAT16.\n", "with the desktop.\n")
+        check_contains(qemu.run("dmesg"), f"] Hilt OS {VERSION} with ", "Found ACPI", "PCI devices.\n",
+                       "Found an ATA disk with ", "The files are on the hard disk, in FAT16.\n", "with the desktop.\n")
         qemu.run("fault kernel")
         check_contains(qemu.run("dmesg | tail -1"), "fault crashed: ")
 
@@ -1358,6 +1359,23 @@ def test_reboot():
 
 def test_shutdown():
     check_exits("shutdown")
+
+
+def test_acpi():
+    for machine in ("pc", "q35"):
+        with Qemu("floppy", ["-machine", machine]) as qemu:
+            qemu.wait_for_prompt()
+            check_contains(qemu.run("dmesg"), "Found ACPI")
+            qemu.type("shutdown")
+            try:
+                qemu.press("ret")
+            except ConnectionError:
+                pass  # it was faster than us
+            qemu.process.wait(timeout=10)
+            assert qemu.output().endswith("Turning off with ACPI.\n")
+    with Qemu("floppy", ["-no-acpi"]) as qemu:
+        qemu.wait_for_prompt()
+        check_contains(qemu.run("dmesg"), "ACPI can't be used")
 
 
 def run_test(test):

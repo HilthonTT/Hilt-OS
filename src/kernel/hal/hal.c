@@ -5,6 +5,7 @@
 #include <arch/i686/isr.h>
 #include <arch/i686/paging.h>
 #include <arch/i686/power.h>
+#include <drivers/acpi.h>
 
 void HAL_Initialize(void)
 {
@@ -22,5 +23,6 @@ void HAL_Reboot(void)
 
 void HAL_PowerOff(void)
 {
-  i686_PowerOff();
+  ACPI_PowerOff();
+  i686_PowerOff(); // without ACPI, it could still be a virtual machine
 }

@@ -22,8 +22,8 @@ void i686_Reboot(void)
 
 void i686_PowerOff(void)
 {
-  // On real hardware this requires an ACPI driver, but virtual machines have
-  // the power management registers at well known ports
+  // The ports are different in each computer (see drivers/acpi.h), but virtual machines
+  // have them at well known places
   static const struct
   {
     uint16_t Port;

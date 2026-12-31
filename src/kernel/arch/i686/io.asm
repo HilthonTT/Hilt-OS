@@ -34,6 +34,14 @@ i686_inb:
     in al, dx
     ret
 
+; uint16_t i686_inw(uint16_t port);
+global i686_inw
+i686_inw:
+    mov dx, [esp + 4]
+    xor eax, eax
+    in ax, dx
+    ret
+
 ; uint32_t i686_inl(uint16_t port);
 global i686_inl
 i686_inl:
