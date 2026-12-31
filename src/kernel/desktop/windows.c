@@ -433,6 +433,12 @@ void WINDOWS_SetWorkspace(int workspace)
 {
   if (workspace != g_Workspace)
   {
+    // otherwise, menus would still be there when coming back
+    Window *focused = WINDOWS_GetFocused();
+    if (focused != NULL && focused->Popup != POPUP_NONE)
+    {
+      WINDOW_Close(focused);
+    }
     g_Workspace = workspace;
     DESKTOP_Invalidate(DESKTOP_GetScreen());
   }

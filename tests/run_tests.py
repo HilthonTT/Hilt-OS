@@ -697,6 +697,37 @@ def test_window_management():
         check_equal(qemu.run("echo fine"), "fine\n")
 
 
+def test_failed_launch():
+    """An error of the desktop doesn't break the line which is being written."""
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        qemu.run("rm bin/mines")
+        qemu.wait_for_prompt()
+        qemu.type("echo half")
+        qemu.open_app("mines")
+        qemu.wait_for("echo half\n/bin/mines: not a program\nhilt:/$ echo half")
+        qemu.type(" done\n")
+        qemu.wait_for("half done\n")
+
+
+def test_shortcuts_with_caps_lock():
+    background = 0x0C0C0E  # of the terminal
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+        qemu.wait_for_pixel(900, 600, background)
+
+        # a popup doesn't come back with its workspace
+        qemu.press("meta_l")
+        qemu.wait_for_other_pixel(900, 600, background)
+        qemu.press("alt", "2")
+        qemu.press("alt", "1")
+        qemu.wait_for_pixel(900, 600, background)
+
+        qemu.press("caps_lock")
+        qemu.press("alt", "q")
+        qemu.wait_for_other_pixel(900, 600, background)
+
+
 def test_start_menu():
     with Qemu("disk") as qemu:
         qemu.wait_for_prompt()

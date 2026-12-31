@@ -96,8 +96,12 @@ const char *IMAGE_SaveNew(const char *directory, const char *prefix, const uint3
   }
   do
   {
+    if (number > MAX_NUMBER)
+    {
+      return "there are too many images";
+    }
     snprintf(pathOut, FS_MAX_PATH, "%s/%s%d.bmp", directory, prefix, number++);
-  } while (FS_Open(pathOut, &file) && number <= MAX_NUMBER);
+  } while (FS_Open(pathOut, &file));
 
   size_t size = BMP_GetFileSize(width, height);
   uint8_t *data = kmalloc(size);

@@ -32,24 +32,32 @@ static uint32_t RoundUpToPage(uint32_t size)
   return (size + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 }
 
+// Programs can also be started by the desktop, while a line is being written in the shell
+static void PrintError(const char *name, const char *error)
+{
+  LINE_Interrupt();
+  eprintf("%s: %s\n", name, error);
+  LINE_Resume();
+}
+
 static void *LoadFile(const char *path, uint32_t *sizeOut)
 {
   FAT_File file;
   if (!FS_Open(path, &file) || file.IsDirectory || file.Size == 0)
   {
-    eprintf("%s: not a program\n", path);
+    PrintError(path, "not a program");
     return NULL;
   }
 
   void *data = kmalloc(file.Size);
   if (data == NULL)
   {
-    eprintf("Not enough memory\n");
+    PrintError(path, "not enough memory");
     return NULL;
   }
   if (FAT_Read(&file, file.Size, data) != file.Size)
   {
-    eprintf("%s: read error\n", path);
+    PrintError(path, "read error");
     kfree(data);
     return NULL;
   }
@@ -121,7 +129,7 @@ static bool Load(Process *process, int argc, char **argv)
   }
   if (!ELF_Parse(file, fileSize, USER_BASE, IMAGE_END, &program))
   {
-    eprintf("%s: not a program\n", process->Path);
+    PrintError(process->Path, "not a program");
     kfree(file);
     return false;
   }
@@ -131,7 +139,7 @@ static bool Load(Process *process, int argc, char **argv)
   process->Memory = kmalloc(size + PAGE_SIZE); // it has to be aligned
   if (process->Memory == NULL)
   {
-    eprintf("Not enough memory\n");
+    PrintError(process->Path, "not enough memory");
     kfree(file);
     return false;
   }
@@ -181,7 +189,7 @@ static Process *Create(const char *path, int argc, char **argv, const char *dire
     }
     if (!THREAD_Create(EnterProgram, KERNEL_STACK_SIZE, process))
     {
-      eprintf("Not enough memory\n");
+      PrintError(path, "not enough memory");
       kfree(process->Memory);
       return NULL;
     }
@@ -189,7 +197,9 @@ static Process *Create(const char *path, int argc, char **argv, const char *dire
     return process;
   }
 
+  LINE_Interrupt();
   eprintf("Too many programs are running\n");
+  LINE_Resume();
   return NULL;
 }
 

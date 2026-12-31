@@ -315,7 +315,10 @@ static void OnClick(Window *window, int x, int y)
     if (RECT_Contains(GetTheme(i), x, y) && i != DESKTOP_GetTheme())
     {
       DESKTOP_SetTheme(i);
-      WALLPAPER_DrawWaves(&g_Themes[i], g_Wallpapers[0].Preview.Pixels, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+      if (g_WallpaperCount > 0 && strcmp(g_Wallpapers[0].Path, WALLPAPER_WAVES) == 0) // without memory it isn't there
+      {
+        WALLPAPER_DrawWaves(&g_Themes[i], g_Wallpapers[0].Preview.Pixels, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+      }
     }
   }
   for (int i = 0; g_Page == PAGE_LOOK && i < g_WallpaperCount; i++)

@@ -6,6 +6,7 @@
 #include "program.h"
 #include "wallpaper.h"
 #include <core/arrays.h>
+#include <core/ctype.h>
 #include <core/memory.h>
 #include <core/minmax.h>
 #include <core/string.h>
@@ -261,7 +262,7 @@ static bool HandleShortcut(int key)
     return false;
   }
 
-  key &= ~KEY_COMMAND;
+  key = tolower(key & ~KEY_COMMAND); // Caps Lock doesn't matter
   const char *digit = (key > 0 && key < 128) ? strchr(shiftedDigits, key) : NULL;
   if (key == '\t')
   {

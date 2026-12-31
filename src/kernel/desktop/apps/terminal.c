@@ -1,3 +1,4 @@
+#include "../desktop.h"
 #include "apps.h"
 #include <core/minmax.h>
 #include <drivers/console/framebuffer.h>
@@ -169,7 +170,9 @@ void TERMINAL_RunCommand(const char *command)
   WINDOW_Open(&g_TerminalWindow);
   if (!LINE_IsWaiting())
   {
-    return; // the keys would go to another program
+    // the keys would go to another program
+    DESKTOP_Notify("The terminal is busy", "Finish what is in it, and try again.");
+    return;
   }
   for (; *command; command++)
   {
