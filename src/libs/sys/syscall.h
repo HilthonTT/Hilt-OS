@@ -47,5 +47,7 @@ typedef enum
   SYSCALL_READ_EVENT,    // (event, milliseconds to wait): 1, or 0 if nothing happened
   SYSCALL_MEASURE_TEXT,  // (font, text): width in 1/64 of a pixel | height << 24
   SYSCALL_GET_STYLE,     // (style): see <desktop/style.h>
+
+  SYSCALL_GET_DATE,      // (date): see <drivers/rtc.h>
   SYSCALL_COUNT,
 } Syscall;

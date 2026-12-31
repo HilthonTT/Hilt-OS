@@ -1,5 +1,6 @@
 #include "../icons.h"
 #include "apps.h"
+#include <core/date.h>
 #include <core/minmax.h>
 #include <drivers/keyboard.h>
 #include <drivers/pit.h>
@@ -45,24 +46,6 @@ Window g_TodayWindow = {
     .OnTick = OnTick,
 };
 
-static int GetDaysInMonth(int year, int month)
-{
-  static const uint8_t days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  bool isLeap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-  return days[month - 1] + (month == 2 && isLeap);
-}
-
-// 0 is Monday (Sakamoto's algorithm)
-static int GetDayOfWeek(int year, int month, int day)
-{
-  static const uint8_t offsets[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-  if (month < 3)
-  {
-    year--;
-  }
-  return (year + year / 4 - year / 100 + year / 400 + offsets[month - 1] + day + 6) % 7;
-}
-
 static DateTime GetTime(void)
 {
   DateTime now = RTC_GetDateTime();
@@ -97,8 +80,8 @@ static void DrawCalendar(Rect content, DateTime now)
     GFX_DrawTextCentered((Rect){gridX + i * DAY_WIDTH, gridY, DAY_WIDTH, 20}, FONT_SMALL, UI_MUTED, name);
   }
 
-  int position = GetDayOfWeek(year, month, 1);
-  int count = GetDaysInMonth(year, month);
+  int position = DATE_GetDayOfWeek(year, month, 1);
+  int count = DATE_GetDaysInMonth(year, month);
   for (int day = 1; day <= count; day++, position++)
   {
     Rect cell = {gridX + position % 7 * DAY_WIDTH, gridY + 26 + position / 7 * DAY_HEIGHT, DAY_WIDTH, DAY_HEIGHT};
@@ -144,7 +127,7 @@ static void Draw(Window *window, Rect content)
 
   snprintf(text, sizeof(text), "%02u:%02u:%02u", now.Hour, now.Minute, now.Second);
   GFX_DrawText(content.X + PADDING - 1, content.Y + 16, FONT_HUGE, UI_STRONG, text);
-  snprintf(text, sizeof(text), "%s, %u %s", g_Days[GetDayOfWeek(now.Year, now.Month, now.Day)], now.Day, g_Months[now.Month - 1]);
+  snprintf(text, sizeof(text), "%s, %u %s", g_Days[DATE_GetDayOfWeek(now.Year, now.Month, now.Day)], now.Day, g_Months[now.Month - 1]);
   GFX_DrawText(content.X + PADDING, content.Y + 54, FONT_NORMAL, UI_MUTED, text);
   GFX_FillRect((Rect){content.X, content.Y + 86, WIDTH, 1}, UI_LINE);
   DrawCalendar(content, now);

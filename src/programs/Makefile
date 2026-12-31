@@ -15,7 +15,7 @@ OBJ_DIR = $(BUILD_DIR)/programs.obj
 # The last ones are parts of the kernel which don't depend on the rest of it. Only what a
 # program uses is in the result.
 LIB_SOURCES = programs/lib/start.asm programs/lib/hilt.c programs/lib/window.c \
-	libs/core/ctype.c libs/core/format.c libs/core/memory.c libs/core/string.c \
+	libs/core/ctype.c libs/core/date.c libs/core/format.c libs/core/memory.c libs/core/string.c \
 	kernel/desktop/controls.c kernel/desktop/rect.c kernel/shell/calculator.c kernel/apps/text_buffer.c
 LIB_OBJECTS = $(patsubst %, $(OBJ_DIR)/%.o, $(LIB_SOURCES))
 

@@ -1,6 +1,7 @@
 // Tests for the parts of the kernel which don't depend on the hardware. They run
 // on the host.
 
+#include <core/date.h>
 #include <core/format.h>
 #include <core/minmax.h>
 #include <desktop/bmp.h>
@@ -235,6 +236,17 @@ static void TestCalculator(void)
     long long result;
     CHECK(CALCULATOR_Evaluate(invalid[i], &result) != NULL);
   }
+}
+
+static void TestCalendar(void)
+{
+  CHECK(DATE_GetDaysInMonth(2028, 2) == 29);
+  CHECK(DATE_GetDaysInMonth(2100, 2) == 28);
+  CHECK(DATE_GetDaysInMonth(2000, 2) == 29);
+  CHECK(DATE_GetDaysInMonth(2026, 12) == 31);
+  CHECK(DATE_GetDayOfWeek(2000, 1, 1) == 5);
+  CHECK(DATE_GetDayOfWeek(2024, 2, 29) == 3);
+  CHECK(DATE_GetDayOfWeek(2026, 12, 31) == 3);
 }
 
 static void TestEncodedTime(void)
@@ -691,6 +703,7 @@ int main(int argc, char **argv)
     TestPaths();
     TestHeap();
     TestCalculator();
+    TestCalendar();
     TestEncodedTime();
     TestBmp();
   }

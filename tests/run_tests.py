@@ -43,7 +43,7 @@ def build_unit_tests(directory):
          "-Wno-pointer-to-int-cast", "-Wno-int-to-pointer-cast",
          "-I", ROOT / "src/libs", "-idirafter", ROOT / "src/kernel", "-o", program,
          ROOT / "tests/unit_tests.c",
-         ROOT / "src/libs/core/format.c", ROOT / "src/libs/fat/fat.c", ROOT / "src/libs/fat/fat_write.c",
+         ROOT / "src/libs/core/format.c", ROOT / "src/libs/core/date.c", ROOT / "src/libs/fat/fat.c", ROOT / "src/libs/fat/fat_write.c",
          ROOT / "src/kernel/mm/heap.c", ROOT / "src/kernel/fs/filesystem.c",
          ROOT / "src/kernel/shell/calculator.c",
          ROOT / "src/kernel/process/elf.c", ROOT / "src/kernel/desktop/jpeg.c", ROOT / "src/kernel/desktop/bmp.c"],
@@ -447,6 +447,36 @@ def test_directory_trees():
         qemu.click_taskbar("terminal")
         qemu.type("pwd\n")
         qemu.wait_for("The current directory doesn't exist anymore. This is /\n/\n")
+
+
+def test_text_programs():
+    with Qemu() as qemu:
+        qemu.wait_for_prompt()
+
+        def check(command, expected=""):
+            check_equal(qemu.run(command), expected)
+
+        lines = (ROOT / "rootfs/readme.txt").read_text().splitlines(keepends=True)
+        check("head readme.txt", "".join(lines[:10]))
+        check("tail readme.txt", "".join(lines[-10:]))
+        check("cat readme.txt | head -2", "".join(lines[:2]))
+        check("cat readme.txt | tail -3", "".join(lines[-3:]))
+        check("tail -999 readme.txt | wc", qemu.run("wc readme.txt"))
+        check("tail -1 test.txt", "Hello world from a file!!!\n")  # without a newline at the end
+        check_contains(qemu.run("head -x readme.txt"), "Usage: head")
+
+        check("find *.txt docs", "docs/boot.txt\n")
+        check("find BOOT", "docs/boot.txt\n")
+        check("find b??t.* /", "/docs/boot.txt\n")
+        assert sorted(qemu.run("find *.txt").split()) == ["docs/boot.txt", "mydir/test.txt", "readme.txt", "test.txt"]
+        check("find mydir", "mydir/\n")
+        check("find nothing", "nothing found\n")
+        check_contains(qemu.run("find x readme.txt"), "readme.txt: not a directory")
+
+        check_contains(qemu.run("cal 2 2028"), "  February 2028\n  Mo  Tu  We  Th  Fr  Sa  Su\n       1   2   3   4   5   6\n",
+                       "  28  29\n")
+        check_contains(qemu.run("cal"), time.strftime("%Y", time.gmtime()))
+        check_contains(qemu.run("cal 13"), "Usage: cal")
 
 def test_protection():
     """Programs can't break the kernel, or use its memory."""

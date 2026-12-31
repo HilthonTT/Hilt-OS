@@ -9,6 +9,7 @@
 #include <core/string.h>
 #include <drivers/console/console.h> // only for the colors
 #include <drivers/keyboard.h>        // only for the keys
+#include <drivers/rtc.h>             // only for the type of the date
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -27,6 +28,7 @@ int TryReadKey(void); // returns KEY_NONE if no key was pressed
 
 void Sleep(uint32_t milliseconds);
 uint32_t GetTime(void); // milliseconds since the system started
+DateTime GetDate(void);
 
 // Returns the size of the file, -1 if it doesn't exist, or -2 if it can't be read. If it is
 // bigger than the buffer, only the beginning is read.
@@ -39,6 +41,9 @@ bool ReadDirectory(const char *path, uint32_t index, DirectoryEntry *entryOut);
 // Reads a whole file as text or, if the path is NULL, what another command sent
 // through a pipe. Prints an error and exits if it isn't possible.
 uint32_t ReadText(const char *path, char *buffer, uint32_t size);
+
+// Reads a positive number, which is all of the text. False if it isn't one, or if it's too big.
+bool ParseCount(const char *text, int *numberOut);
 
 // Gives the next line and moves the position after it; NULL at the end. The text is
 // modified: the line gets a null terminator.

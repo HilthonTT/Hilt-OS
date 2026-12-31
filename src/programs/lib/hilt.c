@@ -156,6 +156,32 @@ uint32_t ReadText(const char *path, char *buffer, uint32_t size)
   return length;
 }
 
+DateTime GetDate(void)
+{
+  DateTime date;
+  SystemCall(SYSCALL_GET_DATE, (uint32_t)&date, 0, 0, 0);
+  return date;
+}
+
+bool ParseCount(const char *text, int *numberOut)
+{
+  int number = 0;
+  if (*text == '\0')
+  {
+    return false;
+  }
+  for (; *text; text++)
+  {
+    if (!isdigit(*text) || __builtin_mul_overflow(number, 10, &number) ||
+        __builtin_add_overflow(number, *text - '0', &number))
+    {
+      return false;
+    }
+  }
+  *numberOut = number;
+  return true;
+}
+
 char *NextLine(char **position)
 {
   char *line = *position;

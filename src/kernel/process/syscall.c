@@ -12,6 +12,7 @@
 #include <drivers/console/console.h>
 #include <drivers/keyboard.h>
 #include <drivers/pit.h>
+#include <drivers/rtc.h>
 #include <fs/filesystem.h>
 #include <shell/statusbar.h>
 #include <stddef.h>
@@ -260,6 +261,12 @@ static int GetStyle(const Registers *regs)
   return 0;
 }
 
+static int GetDate(const Registers *regs)
+{
+  *(DateTime *)GetBuffer(regs, regs->ebx, sizeof(DateTime), true) = RTC_GetDateTime();
+  return 0;
+}
+
 static int Dispatch(const Registers *regs)
 {
   switch (regs->eax)
@@ -303,6 +310,8 @@ static int Dispatch(const Registers *regs)
     return MeasureText(regs);
   case SYSCALL_GET_STYLE:
     return GetStyle(regs);
+  case SYSCALL_GET_DATE:
+    return GetDate(regs);
   default:
     return -1;
   }
