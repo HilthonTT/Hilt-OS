@@ -16,7 +16,7 @@ void cprintf(Color color, const char *fmt, ...) __attribute__((format(printf, 2,
 // Prints an error message, which is never captured
 void eprintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
-// Debug messages, only for the serial port
+// Messages about what the kernel does, for the serial port and the dmesg command
 void dprintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // Formats to a string; it is cut if it doesn't fit

@@ -1,6 +1,7 @@
 #include "stdio.h"
 #include <core/format.h>
 #include <drivers/serial.h>
+#include <log.h>
 #include <stdarg.h>
 
 typedef struct
@@ -29,10 +30,10 @@ static void PrintChar(char c, void *context)
   CONSOLE_PutChar(c);
 }
 
-static void PrintDebugChar(char c, void *context)
+static void PrintLogChar(char c, void *context)
 {
   (void)context;
-  SERIAL_PutChar(c);
+  LOG_PutChar(c);
 }
 
 static void PrintOrCaptureChar(char c, void *context)
@@ -104,7 +105,7 @@ void dprintf(const char *fmt, ...)
 {
   va_list args;
   va_start(args, fmt);
-  FormatV(PrintDebugChar, NULL, fmt, args);
+  FormatV(PrintLogChar, NULL, fmt, args);
   va_end(args);
 }
 

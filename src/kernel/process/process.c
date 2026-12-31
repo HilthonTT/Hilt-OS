@@ -309,6 +309,7 @@ static void __attribute__((noreturn)) Stop(void)
 void PROCESS_Crash(const char *reason, uint32_t eip)
 {
   Process *process = THREAD_GetProcess();
+  dprintf("%s crashed: %s at %08lx.\n", PROCESS_GetName(process), reason, eip);
   BeginOutput(process);
   eprintf("\n%s crashed: %s at %08lx\n", PROCESS_GetName(process), reason, eip);
 

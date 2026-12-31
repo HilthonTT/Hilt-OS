@@ -1,6 +1,8 @@
 // Tests for the parts of the kernel which don't depend on the hardware. They run
 // on the host.
 
+#define _GNU_SOURCE // for open_memstream
+
 #include <core/date.h>
 #include <core/format.h>
 #include <core/minmax.h>
@@ -9,6 +11,7 @@
 #include <drivers/ata.h>
 #include <drivers/rtc.h>
 #include <fs/filesystem.h>
+#include <log.h>
 #include <mm/heap.h>
 #include <process/elf.h>
 #include <shell/calculator.h>
@@ -60,6 +63,16 @@ bool ATA_Flush(const ATA_Partition *partition)
 DateTime RTC_GetDateTime(void)
 {
   return (DateTime){.Year = 2000, .Month = 1, .Day = 1};
+}
+
+uint64_t PIT_GetMilliseconds(void)
+{
+  return 12345;
+}
+
+void SERIAL_PutChar(char c)
+{
+  (void)c;
 }
 
 typedef struct
@@ -683,6 +696,61 @@ static void TestBmp(void)
   CHECK(accepted > 0);
 }
 
+static char *PrintLog(void)
+{
+  char *text;
+  size_t size;
+  FILE *output = stdout;
+  stdout = open_memstream(&text, &size);
+  LOG_Print();
+  fclose(stdout);
+  stdout = output;
+  return text;
+}
+
+static void WriteLog(const char *text)
+{
+  for (; *text; text++)
+  {
+    LOG_PutChar(*text);
+  }
+}
+
+static void TestLog(void)
+{
+  WriteLog("one\ntw");
+  WriteLog("o\n");
+  char *text = PrintLog();
+  CHECK(strcmp(text, "[   12.345] one\n[   12.345] two\n") == 0);
+  free(text);
+
+  // when it is full, only the last messages stay, and all of them are complete
+  char line[32];
+  for (int i = 0; i < 5000; i++)
+  {
+    snprintf(line, sizeof(line), "message %d\n", i);
+    WriteLog(line);
+  }
+  text = PrintLog();
+  size_t length = strlen(text);
+  CHECK(length > 16000 && length <= 16 * 1024);
+
+  int number = 0, count = 0, read;
+  for (const char *position = text; *position; position += read, count++)
+  {
+    read = 0;
+    int previous = number;
+    if (sscanf(position, "[   12.345] message %d%n", &number, &read) != 1 || position[read++] != '\n')
+    {
+      CHECK(!"incomplete line");
+      break;
+    }
+    CHECK(count == 0 || number == previous + 1);
+  }
+  CHECK(number == 4999);
+  free(text);
+}
+
 int main(int argc, char **argv)
 {
   if (argc > 2 && strcmp(argv[1], "elf") == 0)
@@ -706,6 +774,7 @@ int main(int argc, char **argv)
     TestCalendar();
     TestEncodedTime();
     TestBmp();
+    TestLog();
   }
 
   return (g_Failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;

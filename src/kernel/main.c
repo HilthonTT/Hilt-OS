@@ -85,6 +85,7 @@ void __attribute__((cdecl, noreturn)) KernelMain(const BootParams *bootParams)
     Fail("Not enough memory!");
   }
   InitializeConsole();
+  dprintf(OS_NAME " " OS_VERSION " with %llu KB of memory.\n", MEMORY_GetUsableSize() / 1024);
 
   HAL_Initialize();
   PIT_Initialize();
@@ -98,9 +99,13 @@ void __attribute__((cdecl, noreturn)) KernelMain(const BootParams *bootParams)
   {
     FS_MountDisk(); // if it fails, we continue with the ramdisk
   }
+  dprintf("The files are %s, in FAT%d.\n", FS_IsPersistent() ? "on the hard disk" : "in memory",
+          FS_GetVolume()->Type);
 
   SYSCALL_Initialize();
   DESKTOP_Start();
+  dprintf("The screen is %s, %s the desktop.\n", CONSOLE_GetDriver()->Name,
+          DESKTOP_IsRunning() ? "with" : "without");
 
   STATUSBAR_Update();
   PrintBanner();

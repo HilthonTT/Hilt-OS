@@ -44,7 +44,7 @@ def build_unit_tests(directory):
          "-I", ROOT / "src/libs", "-idirafter", ROOT / "src/kernel", "-o", program,
          ROOT / "tests/unit_tests.c",
          ROOT / "src/libs/core/format.c", ROOT / "src/libs/core/date.c", ROOT / "src/libs/fat/fat.c", ROOT / "src/libs/fat/fat_write.c",
-         ROOT / "src/kernel/mm/heap.c", ROOT / "src/kernel/fs/filesystem.c",
+         ROOT / "src/kernel/log.c", ROOT / "src/kernel/mm/heap.c", ROOT / "src/kernel/fs/filesystem.c",
          ROOT / "src/kernel/shell/calculator.c",
          ROOT / "src/kernel/process/elf.c", ROOT / "src/kernel/desktop/jpeg.c", ROOT / "src/kernel/desktop/bmp.c"],
         check=True)
@@ -394,6 +394,14 @@ def test_shell_syntax():
         qemu.type("echo a;sysi\t")
         qemu.press("ret")
         check_contains(qemu.wait_for("hilt:"), "Processor")
+
+
+def test_kernel_log():
+    with Qemu("disk") as qemu:
+        qemu.wait_for_prompt()
+        check_contains(qemu.run("dmesg"), f"] Hilt OS {VERSION} with ", "Found an ATA disk with ", "The files are on the hard disk, in FAT16.\n", "with the desktop.\n")
+        qemu.run("fault kernel")
+        check_contains(qemu.run("dmesg | tail -1"), "fault crashed: ")
 
 
 def test_directory_trees():

@@ -17,6 +17,7 @@
 #include <mm/memory_map.h>
 #include <process/process.h>
 #include <limits.h>
+#include <log.h>
 #include <stdio.h>
 #include <version.h>
 
@@ -228,6 +229,12 @@ static void sysinfo(int argc, char **argv)
          FS_IsPersistent() ? "on the hard disk" : "in memory");
 }
 
+static void dmesg(int argc, char **argv)
+{
+  (void)argc, (void)argv;
+  LOG_Print();
+}
+
 static void gradient(int argc, char **argv)
 {
   (void)argc, (void)argv;
@@ -298,6 +305,7 @@ static const Command g_Commands[] = {
     {NULL, NULL, "System", 0, NULL},
     {"sysinfo", "", "Show information about the system", 0, sysinfo},
     {"meminfo", "", "Show the memory map and heap usage", 0, meminfo},
+    {"dmesg", "", "Show the messages of the kernel", 0, dmesg},
     {"uptime", "", "Show how long the system has been running", 0, uptime},
     {"ps", "", "Show the programs which are running", 0, ps},
     {"kill", "<id>...", "Stop programs", 1, kill},
