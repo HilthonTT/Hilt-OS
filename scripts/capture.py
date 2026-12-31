@@ -222,8 +222,8 @@ def capture_screenshots():
     with Qemu("disk") as qemu:
         qemu.wait_for_prompt()
         qemu.run("clear")
-        for command in ("sysinfo", "ls", "help | grep file", "cat readme.txt | sort | wc", "calc (1 + 2) * 0x10",
-                        "fault kernel", "cat nothing"):
+        for command in ("sysinfo", "ls", "cat readme.txt | sort | wc", "calc (1 + 2) * 0x10", "lspci",
+                        "dmesg | tail -3", "fault kernel"):
             qemu.run(command)
         time.sleep(6)  # until there isn't any notification
         take_screenshot(qemu, "terminal")
@@ -257,6 +257,7 @@ def capture_screenshots():
         take_screenshot(qemu, "desktop")
         qemu.press("esc")
         qemu.press("alt", "q")  # the calculator
+        time.sleep(0.5)  # it is a program, which closes its own window
         qemu.press("alt", "q")  # Files, to open it in the next workspace
 
         # all the space for four windows
