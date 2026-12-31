@@ -10,6 +10,7 @@
 #include <core/string.h>
 #include <desktop/desktop.h>
 #include <drivers/console/console.h>
+#include <drivers/pci.h>
 #include <drivers/pit.h>
 #include <drivers/rtc.h>
 #include <hal/hal.h>
@@ -235,6 +236,25 @@ static void dmesg(int argc, char **argv)
   LOG_Print();
 }
 
+static void lspci(int argc, char **argv)
+{
+  (void)argc, (void)argv;
+  const PCI_Device *device;
+
+  for (int i = 0; (device = PCI_GetDevice(i)) != NULL; i++)
+  {
+    const char *vendor = PCI_GetVendorName(device);
+    cprintf(COLOR_MUTED, "  %02x:%02x.%x  %04x:%04x  ", device->Bus, device->Device, device->Function,
+            device->VendorId, device->DeviceId);
+    printf("%-26s", PCI_GetTypeName(device));
+    cprintf(COLOR_MUTED, "%s\n", vendor ? vendor : "");
+  }
+  if (PCI_GetDevice(0) == NULL)
+  {
+    eprintf("There is no PCI bus in this computer.\n");
+  }
+}
+
 static void gradient(int argc, char **argv)
 {
   (void)argc, (void)argv;
@@ -305,6 +325,7 @@ static const Command g_Commands[] = {
     {NULL, NULL, "System", 0, NULL},
     {"sysinfo", "", "Show information about the system", 0, sysinfo},
     {"meminfo", "", "Show the memory map and heap usage", 0, meminfo},
+    {"lspci", "", "Show the devices of the computer", 0, lspci},
     {"dmesg", "", "Show the messages of the kernel", 0, dmesg},
     {"uptime", "", "Show how long the system has been running", 0, uptime},
     {"ps", "", "Show the programs which are running", 0, ps},

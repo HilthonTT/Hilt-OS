@@ -5,6 +5,7 @@
 #include <drivers/console/framebuffer.h>
 #include <drivers/console/vga_text.h>
 #include <drivers/keyboard.h>
+#include <drivers/pci.h>
 #include <drivers/pit.h>
 #include <drivers/serial.h>
 #include <fs/filesystem.h>
@@ -90,6 +91,7 @@ void __attribute__((cdecl, noreturn)) KernelMain(const BootParams *bootParams)
   HAL_Initialize();
   PIT_Initialize();
   KEYBOARD_Initialize();
+  PCI_Initialize();
 
   if (!FS_MountRamdisk(g_BootParams.RamdiskAddress, g_BootParams.RamdiskSize))
   {

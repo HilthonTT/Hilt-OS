@@ -399,9 +399,29 @@ def test_shell_syntax():
 def test_kernel_log():
     with Qemu("disk") as qemu:
         qemu.wait_for_prompt()
-        check_contains(qemu.run("dmesg"), f"] Hilt OS {VERSION} with ", "Found an ATA disk with ", "The files are on the hard disk, in FAT16.\n", "with the desktop.\n")
+        check_contains(qemu.run("dmesg"), f"] Hilt OS {VERSION} with ", "PCI devices.\n", "Found an ATA disk with ", "The files are on the hard disk, in FAT16.\n", "with the desktop.\n")
         qemu.run("fault kernel")
         check_contains(qemu.run("dmesg | tail -1"), "fault crashed: ")
+
+
+def test_pci():
+    """Compares what lspci shows with what QEMU says."""
+    def get_devices(buses):
+        for bus in buses:
+            for device in bus["devices"]:
+                yield (f"{bus['bus']:02x}:{device['slot']:02x}.{device['function']:x}  "
+                       f"{device['id']['vendor']:04x}:{device['id']['device']:04x}")
+                if "pci_bridge" in device:
+                    yield from get_devices([{"bus": device["pci_bridge"]["bus"]["secondary"],
+                                             "devices": device["pci_bridge"].get("devices", [])}])
+
+    with Qemu("floppy", ["-device", "pci-bridge,id=bridge,chassis_nr=1", "-device", "e1000,bus=bridge,addr=3"]) as qemu:
+        qemu.wait_for_prompt()
+        output = qemu.run("lspci")
+        expected = sorted(get_devices(qemu.command("query-pci")))
+        assert any(device.startswith("01:03.0") for device in expected), expected
+        check_equal(sorted(line[2:20] for line in output.splitlines()), expected)
+        check_contains(output, "IDE controller            Intel\n", "PCI bridge ", "Ethernet controller ")
 
 
 def test_directory_trees():

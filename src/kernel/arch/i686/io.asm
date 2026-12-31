@@ -18,12 +18,27 @@ i686_outw:
     out dx, ax
     ret
 
+; void i686_outl(uint16_t port, uint32_t value);
+global i686_outl
+i686_outl:
+    mov dx, [esp + 4]
+    mov eax, [esp + 8]
+    out dx, eax
+    ret
+
 ; uint8_t i686_inb(uint16_t port);
 global i686_inb
 i686_inb:
     mov dx, [esp + 4]
     xor eax, eax
     in al, dx
+    ret
+
+; uint32_t i686_inl(uint16_t port);
+global i686_inl
+i686_inl:
+    mov dx, [esp + 4]
+    in eax, dx
     ret
 
 ; void i686_ReadWords(uint16_t port, void *data, uint32_t count);
